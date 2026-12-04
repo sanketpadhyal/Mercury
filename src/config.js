@@ -39,5 +39,15 @@ export const MERCURY_CONFIG = {
       sig: '(path, edits | newContent)',
       desc: 'Applies targeted patches locally and prints colored unified diffs live in your CLI.',
     },
+    {
+      name: 'get_shared_context',
+      sig: '(llm?)',
+      desc: 'Returns project profile, shared goal, decisions, and recent edits across all LLMs.',
+    },
+    {
+      name: 'save_shared_context',
+      sig: '(goal?, decision?, llm?)',
+      desc: 'Saves shared goal or decisions so switching to another LLM preserves the same context.',
+    },
   ],
 }

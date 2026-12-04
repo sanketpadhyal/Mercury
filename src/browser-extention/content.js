@@ -6,9 +6,20 @@
   let drawerOpen = false
   const appliedBlocks = new WeakSet()
 
+  function detectActiveLlm() {
+    const host = window.location.hostname.toLowerCase()
+    if (host.includes('chatgpt') || host.includes('openai')) return 'chatgpt'
+    if (host.includes('claude')) return 'claude'
+    if (host.includes('gemini')) return 'gemini'
+    if (host.includes('grok') || host.includes('x.com')) return 'grok'
+    return 'web-llm'
+  }
+
+  const activeLlm = detectActiveLlm()
+
   function sendBg(msg) {
     return new Promise((resolve) => {
-      chrome.runtime.sendMessage(msg, resolve)
+      chrome.runtime.sendMessage({ ...msg, llm: activeLlm }, resolve)
     })
   }
 
@@ -94,7 +105,8 @@
       btn.disabled = false
       if (res?.ok) {
         btn.classList.add('applied')
-        btn.textContent = `✔ Applied to ${spec.path}`
+        btn.textContent = `✔ Applied (${activeLlm}) -> ${spec.path}`
+        void syncWorkspace()
       } else {
         btn.textContent = `✖ Failed (${res?.error || 'error'})`
       }
@@ -132,7 +144,7 @@
   root.innerHTML = `
     <div class="mercury-drawer hidden" id="mercuryDrawer">
       <div class="mercury-drawer-head">
-        <div class="mercury-drawer-title">mercury<span>_</span> bridge</div>
+        <div class="mercury-drawer-title">mercury<span>_</span> · ${activeLlm}</div>
         <button type="button" class="mercury-close-btn" id="mercuryCloseBtn">close</button>
       </div>
       <div class="mercury-drawer-body">
@@ -142,19 +154,24 @@
           <input type="checkbox" id="mercuryAutoApply" />
         </div>
         <div class="mercury-row">
-          <input type="text" class="mercury-input" id="mercuryFilterInput" placeholder="Filter or search files..." />
+          <input type="text" class="mercury-input" id="mercuryNoteInput" placeholder="Pin shared goal / note for all LLMs..." />
+          <button type="button" class="mercury-btn" id="mercurySaveNoteBtn">Save</button>
+        </div>
+        <div class="mercury-row">
+          <input type="text" class="mercury-input" id="mercuryFilterInput" placeholder="Filter files..." />
           <button type="button" class="mercury-btn" id="mercuryRefreshBtn">Sync</button>
         </div>
         <div class="mercury-row">
-          <button type="button" class="mercury-btn mercury-btn-primary" id="mercuryInjectTreeBtn">Inject Tree + Edit Prompt</button>
+          <button type="button" class="mercury-btn mercury-btn-primary" id="mercuryInjectContextBtn">Inject Shared Context (${activeLlm})</button>
         </div>
         <div class="mercury-file-list" id="mercuryFileList"></div>
+        <div class="mercury-history" id="mercuryHistory"></div>
         <div class="mercury-log" id="mercuryLog"></div>
       </div>
     </div>
     <button type="button" class="mercury-pill" id="mercuryPill">
       <span class="mercury-pill-dot" id="mercuryPillDot"></span>
-      <span>mercury</span>
+      <span>mercury · ${activeLlm}</span>
     </button>
   `
   document.body.appendChild(root)
@@ -164,15 +181,47 @@
   const pillDot = document.getElementById('mercuryPillDot')
   const closeBtn = document.getElementById('mercuryCloseBtn')
   const statusLine = document.getElementById('mercuryStatusLine')
+  const noteInput = document.getElementById('mercuryNoteInput')
+  const saveNoteBtn = document.getElementById('mercurySaveNoteBtn')
   const filterInput = document.getElementById('mercuryFilterInput')
   const refreshBtn = document.getElementById('mercuryRefreshBtn')
-  const injectTreeBtn = document.getElementById('mercuryInjectTreeBtn')
+  const injectContextBtn = document.getElementById('mercuryInjectContextBtn')
   const fileListEl = document.getElementById('mercuryFileList')
+  const historyEl = document.getElementById('mercuryHistory')
   const logEl = document.getElementById('mercuryLog')
   const autoApplyCheckbox = document.getElementById('mercuryAutoApply')
 
   function setLog(text) {
     logEl.textContent = text
+  }
+
+  function renderHistory(sharedContext) {
+    historyEl.innerHTML = ''
+    const edits = sharedContext?.recentEdits || []
+    const goal = sharedContext?.goal || ''
+    if (goal) {
+      const g = document.createElement('div')
+      g.className = 'mercury-history-item'
+      g.textContent = `Goal: ${goal}`
+      historyEl.appendChild(g)
+    }
+    if (edits.length === 0) {
+      const empty = document.createElement('div')
+      empty.className = 'mercury-history-item'
+      empty.textContent = 'No shared edits yet across LLMs'
+      historyEl.appendChild(empty)
+      return
+    }
+    for (const item of edits.slice(0, 4)) {
+      const line = document.createElement('div')
+      line.className = 'mercury-history-item'
+      const who = document.createElement('span')
+      who.className = 'mercury-history-llm'
+      who.textContent = `[${item.llm}] `
+      line.appendChild(who)
+      line.appendChild(document.createTextNode(`${item.action} ${item.path}`))
+      historyEl.appendChild(line)
+    }
   }
 
   function renderFiles(query = '') {
@@ -198,7 +247,7 @@
         }
         const snippet = `// path: ${filePath}\n${res.text}\n\nWhen editing, output a fenced code block starting with "// path: ${filePath}".`
         if (insertIntoComposer(snippet)) {
-          setLog(`Injected ${filePath} into chat`)
+          setLog(`Injected ${filePath} into ${activeLlm}`)
         } else {
           await navigator.clipboard.writeText(snippet).catch(() => void 0)
           setLog(`Copied ${filePath} to clipboard`)
@@ -215,6 +264,7 @@
     if (health?.ok && health.data?.status === 'running') {
       pillDot.className = 'mercury-pill-dot online'
       statusLine.textContent = `Connected: ${health.data.workspace}`
+      renderHistory(health.data.sharedContext)
       const res = await sendBg({ type: 'MERCURY_TOOL', name: 'list_files', args: {} })
       if (res?.ok) {
         allFiles = (res.text || '').split('\n').filter(Boolean)
@@ -244,20 +294,35 @@
     setLog(autoApply ? 'Auto-apply enabled' : 'Manual apply mode')
   })
 
-  injectTreeBtn.addEventListener('click', async () => {
-    const tree = allFiles.slice(0, 150).join('\n')
-    const prompt = [
-      'Here is my live workspace file tree via Mercury:',
-      '```',
-      tree,
-      '```',
-      'Whenever you want to modify or create a file, output a fenced code block whose very first line is `// path: relative/file/path.ext` with the full updated file content.',
-    ].join('\n')
-    if (insertIntoComposer(prompt)) {
-      setLog('Injected project tree into chat')
+  saveNoteBtn.addEventListener('click', async () => {
+    const text = noteInput.value.trim()
+    if (!text) return
+    const res = await sendBg({
+      type: 'MERCURY_TOOL',
+      name: 'save_shared_context',
+      args: { decision: text },
+    })
+    if (res?.ok) {
+      noteInput.value = ''
+      setLog(`Saved shared note (${activeLlm})`)
+      void syncWorkspace()
     } else {
-      await navigator.clipboard.writeText(prompt).catch(() => void 0)
-      setLog('Copied project tree to clipboard')
+      setLog(`Error: ${res?.error || 'failed'}`)
+    }
+  })
+
+  injectContextBtn.addEventListener('click', async () => {
+    setLog('Building shared cross-LLM context...')
+    const res = await sendBg({ type: 'MERCURY_TOOL', name: 'get_shared_context', args: {} })
+    if (!res?.ok) {
+      setLog(`Error: ${res?.error || 'failed'}`)
+      return
+    }
+    if (insertIntoComposer(res.text)) {
+      setLog(`Injected shared context into ${activeLlm}`)
+    } else {
+      await navigator.clipboard.writeText(res.text).catch(() => void 0)
+      setLog('Copied shared context to clipboard')
     }
   })
 

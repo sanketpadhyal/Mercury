@@ -15,16 +15,19 @@ async function checkHealth() {
   return await res.json()
 }
 
-async function callMcpTool(name, args = {}) {
+async function callMcpTool(name, args = {}, llm = 'browser') {
   const baseUrl = await getServerUrl()
   const res = await fetch(`${baseUrl}/mcp`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: {
+      'Content-Type': 'application/json',
+      'x-mercury-llm': String(llm || 'browser'),
+    },
     body: JSON.stringify({
       jsonrpc: '2.0',
       id: Date.now(),
       method: 'tools/call',
-      params: { name, arguments: args },
+      params: { name, arguments: { ...args, llm: String(llm || 'browser') } },
     }),
   })
   if (!res.ok) {
@@ -62,7 +65,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
       return
     }
     if (msg?.type === 'MERCURY_TOOL') {
-      const text = await callMcpTool(msg.name, msg.args || {})
+      const text = await callMcpTool(msg.name, msg.args || {}, msg.llm || 'browser')
       sendResponse({ ok: true, text })
       return
     }

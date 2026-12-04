@@ -8,6 +8,12 @@ import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { stdin as input, stdout as output } from 'node:process'
 import { MERCURY_CONFIG } from '../src/config.js'
+import {
+  createSharedMemory,
+  buildProjectProfile,
+  buildHandoffPrompt,
+  parseLlmResponseEdits,
+} from '../src/mercury-skills/index.js'
 
 const ANSI = {
   reset: '\x1b[0m',
@@ -868,6 +874,7 @@ const TOOL_DEFINITIONS = [
       required: ['path'],
       properties: {
         path: { type: 'string' },
+        llm: { type: 'string' },
         edits: {
           type: 'array',
           items: {
@@ -883,9 +890,44 @@ const TOOL_DEFINITIONS = [
       },
     },
   },
+  {
+    name: 'get_shared_context',
+    description: MERCURY_CONFIG.tools[4].desc,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        llm: { type: 'string' },
+      },
+    },
+  },
+  {
+    name: 'save_shared_context',
+    description: MERCURY_CONFIG.tools[5].desc,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        goal: { type: 'string' },
+        decision: { type: 'string' },
+        note: { type: 'string' },
+        llm: { type: 'string' },
+      },
+    },
+  },
 ]
 
-async function handleJsonRpc(rootDir, reviewMode, msg) {
+async function buildLiveContext(rootDir, memory, targetLlm) {
+  const files = await listFiles(rootDir, '', 500)
+  const profile = await buildProjectProfile(rootDir, files)
+  const memorySnapshot = await memory.getSnapshot()
+  return {
+    profile,
+    files,
+    memory: memorySnapshot,
+    prompt: buildHandoffPrompt({ profile, files, memorySnapshot, targetLlm }),
+  }
+}
+
+async function handleJsonRpc(rootDir, reviewMode, memory, llmLabel, msg) {
   const { id, method, params } = msg ?? {}
 
   if (method === 'initialize') {
@@ -915,25 +957,48 @@ async function handleJsonRpc(rootDir, reviewMode, msg) {
   if (method === 'tools/call') {
     const name = params?.name
     const args = params?.arguments ?? {}
+    const actor = String(args.llm || llmLabel || 'llm').trim()
+    const tag = `${ANSI.cyan}[${actor}]${ANSI.reset}${ANSI.bgBlack} `
 
     try {
       let text = ''
       if (name === 'list_files') {
-        log('⚡', ANSI.magenta, `list_files ${args.directory ? `(${args.directory})` : '(root)'}`)
+        log('⚡', ANSI.magenta, `${tag}list_files ${args.directory ? `(${args.directory})` : '(root)'}`)
         const files = await listFiles(rootDir, args.directory, args.maxFiles)
         text = files.length > 0 ? files.join('\n') : 'No files found.'
       } else if (name === 'read_file') {
-        log('⚡', ANSI.magenta, `read_file ${args.path}`)
+        log('⚡', ANSI.magenta, `${tag}read_file ${args.path}`)
         const res = await readWorkspaceFile(rootDir, args.path, args.startLine, args.endLine)
+        await memory.recordRead({ path: res.path, llm: actor })
         text = `File: ${res.path} (${res.totalLines} lines)\n\n${res.content}`
       } else if (name === 'search_code') {
-        log('⚡', ANSI.magenta, `search_code "${args.query}"`)
+        log('⚡', ANSI.magenta, `${tag}search_code "${args.query}"`)
         const matches = await searchCode(rootDir, args.query, Boolean(args.isRegex))
         text = matches.length > 0 ? matches.join('\n') : `No matches for "${args.query}".`
       } else if (name === 'apply_edit') {
-        log('⚡', ANSI.magenta, `apply_edit ${args.path}`)
+        log('⚡', ANSI.magenta, `${tag}apply_edit ${args.path}`)
         const res = await applyEdit(rootDir, args, reviewMode)
+        if (res.applied) {
+          await memory.recordEdit({
+            path: args.path,
+            llm: actor,
+            action: res.message.startsWith('Created') ? 'created' : 'updated',
+          })
+        }
         text = res.message
+      } else if (name === 'get_shared_context') {
+        log('⚡', ANSI.magenta, `${tag}get_shared_context`)
+        const ctx = await buildLiveContext(rootDir, memory, actor)
+        text = ctx.prompt
+      } else if (name === 'save_shared_context') {
+        log('⚡', ANSI.magenta, `${tag}save_shared_context`)
+        const updated = await memory.update({
+          goal: args.goal,
+          decision: args.decision,
+          note: args.note,
+          llm: actor,
+        })
+        text = JSON.stringify(updated, null, 2)
       } else {
         return {
           jsonrpc: '2.0',
@@ -984,11 +1049,14 @@ function readJson(req) {
 
 async function startServer({ rootDir, port, reviewMode, noTunnel }) {
   const localUrl = `http://127.0.0.1:${port}${MERCURY_CONFIG.mcpPath}`
+  const memory = createSharedMemory(rootDir)
+  await memory.load()
+  const sessionClients = new Map()
 
   const server = http.createServer(async (req, res) => {
     res.setHeader('Access-Control-Allow-Origin', '*')
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS')
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, mcp-session-id')
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, mcp-session-id, x-mercury-llm')
     res.setHeader('Access-Control-Expose-Headers', 'mcp-session-id')
 
     if (req.method === 'OPTIONS') {
@@ -1000,6 +1068,7 @@ async function startServer({ rootDir, port, reviewMode, noTunnel }) {
     const url = new URL(req.url || '/', 'http://127.0.0.1')
 
     if (url.pathname === '/' && req.method === 'GET') {
+      const snapshot = await memory.getSnapshot()
       res.writeHead(200, { 'Content-Type': 'application/json' })
       res.end(
         JSON.stringify({
@@ -1008,8 +1077,58 @@ async function startServer({ rootDir, port, reviewMode, noTunnel }) {
           status: 'running',
           workspace: rootDir,
           mcpEndpoint: MERCURY_CONFIG.mcpPath,
+          sharedContext: snapshot,
         })
       )
+      return
+    }
+
+    if (url.pathname === '/context' && req.method === 'GET') {
+      const targetLlm = url.searchParams.get('llm') || 'llm'
+      const ctx = await buildLiveContext(rootDir, memory, targetLlm)
+      res.writeHead(200, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify(ctx))
+      return
+    }
+
+    if (url.pathname === '/context' && req.method === 'POST') {
+      try {
+        const body = await readJson(req)
+        const updated = await memory.update(body || {})
+        log('ℹ', ANSI.cyan, `[${updated.activeLlm}] updated shared context`)
+        res.writeHead(200, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify(updated))
+      } catch (err) {
+        res.writeHead(400, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ error: err instanceof Error ? err.message : String(err) }))
+      }
+      return
+    }
+
+    if (url.pathname === '/apply-raw' && req.method === 'POST') {
+      try {
+        const body = await readJson(req)
+        const actor = String(body?.llm || req.headers['x-mercury-llm'] || 'llm')
+        const parsedEdits = parseLlmResponseEdits(String(body?.text || ''))
+        const outcomes = []
+        for (const spec of parsedEdits) {
+          log('⚡', ANSI.magenta, `${ANSI.cyan}[${actor}]${ANSI.reset}${ANSI.bgBlack} apply_edit ${spec.path}`)
+          const resEdit = await applyEdit(rootDir, spec, reviewMode)
+          if (resEdit.applied) {
+            await memory.recordEdit({
+              path: spec.path,
+              llm: actor,
+              action: resEdit.message.startsWith('Created') ? 'created' : 'updated',
+            })
+          }
+          outcomes.push({ path: spec.path, ...resEdit })
+        }
+        res.writeHead(200, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ count: outcomes.length, outcomes }))
+      } catch (err) {
+        res.writeHead(400, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ error: err instanceof Error ? err.message : String(err) }))
+      }
       return
     }
 
@@ -1022,12 +1141,15 @@ async function startServer({ rootDir, port, reviewMode, noTunnel }) {
     if (req.method === 'POST') {
       try {
         const body = await readJson(req)
-        const sid = req.headers['mcp-session-id'] || randomUUID()
+        const sid = String(req.headers['mcp-session-id'] || randomUUID())
         if (body?.method === 'initialize') {
+          const clientName = body?.params?.clientInfo?.name || req.headers['x-mercury-llm'] || 'mcp-client'
+          sessionClients.set(sid, String(clientName))
           res.setHeader('mcp-session-id', sid)
-          log('ℹ', ANSI.cyan, `LLM client connected (session ${String(sid).slice(0, 8)}...)`)
+          log('ℹ', ANSI.cyan, `[${clientName}] connected (session ${sid.slice(0, 8)}...)`)
         }
-        const reply = await handleJsonRpc(rootDir, reviewMode, body)
+        const sessionClient = sessionClients.get(sid) || req.headers['x-mercury-llm'] || 'mcp-client'
+        const reply = await handleJsonRpc(rootDir, reviewMode, memory, sessionClient, body)
         if (reply === null) {
           res.writeHead(202)
           res.end()

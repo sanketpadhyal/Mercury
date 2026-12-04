@@ -188,6 +188,29 @@
   min-height: 16px;
 }
 
+.mercury-history {
+  border: 1px solid #18201b;
+  border-radius: 6px;
+  background: #040705;
+  padding: 6px 8px;
+  font-size: 10.5px;
+  color: #9ca3af;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.mercury-history-item {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mercury-history-llm {
+  color: #d2a8ff;
+  font-weight: 700;
+}
+
 .mercury-toggle-row {
   display: flex;
   align-items: center;
