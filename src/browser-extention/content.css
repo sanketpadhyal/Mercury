@@ -60,14 +60,14 @@
 }
 
 .mercury-drawer {
-  width: 376px;
+  width: 368px;
   max-width: calc(100vw - 32px);
   max-height: 78vh;
   background: rgba(249, 249, 251, 0.94);
   backdrop-filter: blur(28px) saturate(190%);
   -webkit-backdrop-filter: blur(28px) saturate(190%);
   border: 1px solid rgba(0, 0, 0, 0.09);
-  border-radius: 20px;
+  border-radius: 26px;
   box-shadow: 0 24px 64px rgba(0, 0, 0, 0.2), 0 4px 14px rgba(0, 0, 0, 0.08);
   display: flex;
   flex-direction: column;
@@ -158,10 +158,10 @@
 }
 
 .mercury-card {
-  background: rgba(255, 255, 255, 0.9);
+  background: rgba(255, 255, 255, 0.92);
   border: 1px solid rgba(0, 0, 0, 0.06);
-  border-radius: 14px;
-  padding: 10px 11px;
+  border-radius: 20px;
+  padding: 10px 12px;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -185,8 +185,8 @@
   flex-direction: column;
   align-items: center;
   gap: 4px;
-  padding: 6px 3px;
-  border-radius: 10px;
+  padding: 7px 3px;
+  border-radius: 15px;
   background: #f5f5f7;
   border: 1px solid rgba(0, 0, 0, 0.05);
   color: #1d1d1f;
@@ -236,21 +236,19 @@
   width: 42px;
   height: 24px;
   flex-shrink: 0;
-}
-
-.mercury-switch input {
-  opacity: 0;
-  width: 0;
-  height: 0;
+  padding: 0;
+  border: none;
+  background: #d1d1d6;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: background 0.24s ease;
 }
 
 .mercury-switch-slider {
   position: absolute;
   inset: 0;
-  cursor: pointer;
-  background: #d1d1d6;
+  pointer-events: none;
   border-radius: 999px;
-  transition: background 0.24s ease;
 }
 
 .mercury-switch-slider::before {
@@ -266,11 +264,11 @@
   transition: transform 0.28s cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 
-.mercury-switch input:checked + .mercury-switch-slider {
+.mercury-switch[aria-checked='true'] {
   background: #34c759;
 }
 
-.mercury-switch input:checked + .mercury-switch-slider::before {
+.mercury-switch[aria-checked='true'] .mercury-switch-slider::before {
   transform: translateX(18px);
 }
 
@@ -284,8 +282,8 @@
   min-width: 0;
   background: #f5f5f7;
   border: 1px solid rgba(0, 0, 0, 0.08);
-  border-radius: 10px;
-  padding: 7px 10px;
+  border-radius: 25px;
+  padding: 8px 14px;
   color: #1d1d1f;
   font-family: inherit;
   font-size: 11.5px;
@@ -375,7 +373,7 @@ MIT License, Copyright (c) mrhyddenn
   max-height: 170px;
   overflow-y: auto;
   border: 1px solid rgba(0, 0, 0, 0.06);
-  border-radius: 12px;
+  border-radius: 18px;
   background: #ffffff;
   display: flex;
   flex-direction: column;
@@ -437,9 +435,9 @@ MIT License, Copyright (c) mrhyddenn
 
 .mercury-history {
   border: 1px solid rgba(0, 0, 0, 0.06);
-  border-radius: 12px;
+  border-radius: 18px;
   background: #ffffff;
-  padding: 8px 10px;
+  padding: 8px 12px;
   font-size: 11px;
   color: #6e6e73;
   display: flex;

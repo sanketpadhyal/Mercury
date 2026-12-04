@@ -214,11 +214,10 @@
         <div class="mercury-card">
           <div class="mercury-status-line" id="mercuryStatusLine">Checking local server...</div>
           <div class="mercury-toggle-row">
-            <span>Auto-apply completed code blocks</span>
-            <label class="mercury-switch">
-              <input type="checkbox" id="mercuryAutoApply" />
+            <span>Auto-apply</span>
+            <button type="button" role="switch" aria-checked="false" class="mercury-switch" id="mercuryAutoApply">
               <span class="mercury-switch-slider"></span>
-            </label>
+            </button>
           </div>
         </div>
         <div class="mercury-card">
@@ -385,9 +384,10 @@
     if (filterTimer) window.clearTimeout(filterTimer)
     filterTimer = window.setTimeout(() => renderFiles(filterInput.value), 120)
   })
-  autoApplyCheckbox.addEventListener('change', () => {
-    autoApply = autoApplyCheckbox.checked
-    setLog(autoApply ? 'Auto-apply enabled (waits for stream end)' : 'Manual apply mode')
+  autoApplyCheckbox.addEventListener('click', () => {
+    autoApply = !autoApply
+    autoApplyCheckbox.setAttribute('aria-checked', String(autoApply))
+    setLog(autoApply ? 'Auto-apply enabled' : 'Manual apply mode')
   })
 
   injectContextBtn.addEventListener('click', async () => {

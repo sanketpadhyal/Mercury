@@ -11,10 +11,7 @@
       <header class="header">
         <div class="brand">
           <img src="icon.png" alt="Mercury" class="logo" />
-          <div>
-            <h1>Mercury</h1>
-            <p class="subtitle">Live Codebase Bridge</p>
-          </div>
+          <h1>Mercury</h1>
         </div>
         <div class="status-pill" id="statusPill">
           <span class="dot" id="statusDot"></span>
@@ -23,25 +20,22 @@
       </header>
 
       <section class="card workspace-card">
-        <span class="card-label">Workspace</span>
         <div class="workspace-path" id="workspaceText">-</div>
       </section>
 
       <section class="card">
-        <span class="card-label">Launch Chatbot</span>
         <div class="bot-grid" id="botGrid"></div>
       </section>
 
       <section class="card">
-        <label class="card-label" for="serverUrl">Local Server</label>
         <div class="input-row">
-          <input id="serverUrl" type="text" placeholder="http://127.0.0.1:3333" />
+          <input id="serverUrl" type="text" aria-label="Server URL" placeholder="http://127.0.0.1:3333" />
           <button id="saveBtn" type="button" class="apple-btn apple-btn-soft">Save</button>
         </div>
       </section>
 
       <div class="actions">
-        <button id="refreshBtn" type="button" class="apple-btn apple-btn-soft">Test Server</button>
+        <button id="refreshBtn" type="button" class="apple-btn apple-btn-soft">Sync</button>
         <button id="togglePanelBtn" type="button" class="apple-btn apple-btn-primary">Open Bridge</button>
       </div>
     </main>
