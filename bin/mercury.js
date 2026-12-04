@@ -45,9 +45,7 @@ function decodePngRgba(fileUrl) {
   const buf = fsSync.readFileSync(fileUrl)
   const width = buf.readUInt32BE(16)
   const height = buf.readUInt32BE(20)
-  const bitDepth = buf[24]
-  const colorType = buf[25]
-  if (bitDepth !== 8 || colorType !== 6) {
+  if (buf[24] !== 8 || buf[25] !== 6) {
     throw new Error('Unsupported PNG format for terminal logo')
   }
 
@@ -95,31 +93,94 @@ function decodePngRgba(fileUrl) {
   return { width, height, data: out }
 }
 
-function renderLogoHalfBlocks(cols = 26, rows = 12) {
+function renderLogoHalfBlocks(cols = 24, rows = 11) {
   try {
     const img = decodePngRgba(LOGO_PATH)
-    const pxHeight = rows * 2
-    const lines = []
+    const sw = 96
+    const sh = 88
+    const mask = new Uint8Array(sw * sh)
+    const grid = new Uint8Array(sw * sh * 3)
 
+    for (let y = 0; y < sh; y++) {
+      for (let x = 0; x < sw; x++) {
+        const sx = Math.min(img.width - 1, Math.floor((x / sw) * img.width))
+        const sy = Math.min(img.height - 1, Math.floor((y / sh) * img.height))
+        const si = (sy * img.width + sx) * 4
+        const di = (y * sw + x) * 3
+        const a = img.data[si + 3] / 255
+        const r = Math.round(img.data[si] * a)
+        const g = Math.round(img.data[si + 1] * a)
+        const b = Math.round(img.data[si + 2] * a)
+        grid[di] = r
+        grid[di + 1] = g
+        grid[di + 2] = b
+        const isTransparent = img.data[si + 3] < 40
+        const isCardWhite = r > 228 && g > 234 && b > 228
+        if (isTransparent || isCardWhite) {
+          mask[y * sw + x] = 1
+        }
+      }
+    }
+
+    const bg = new Uint8Array(sw * sh)
+    const queue = []
+    for (let x = 0; x < sw; x++) {
+      if (mask[x]) { bg[x] = 1; queue.push(x) }
+      const bot = (sh - 1) * sw + x
+      if (mask[bot]) { bg[bot] = 1; queue.push(bot) }
+    }
+    for (let y = 0; y < sh; y++) {
+      const left = y * sw
+      const right = y * sw + (sw - 1)
+      if (mask[left] && !bg[left]) { bg[left] = 1; queue.push(left) }
+      if (mask[right] && !bg[right]) { bg[right] = 1; queue.push(right) }
+    }
+
+    for (let head = 0; head < queue.length; head++) {
+      const idx = queue[head]
+      const x = idx % sw
+      const y = (idx - x) / sw
+      const neighbors = [
+        x > 0 ? idx - 1 : -1,
+        x + 1 < sw ? idx + 1 : -1,
+        y > 0 ? idx - sw : -1,
+        y + 1 < sh ? idx + sw : -1,
+      ]
+      for (const n of neighbors) {
+        if (n >= 0 && !bg[n] && mask[n]) {
+          bg[n] = 1
+          queue.push(n)
+        }
+      }
+    }
+
+    const pxHeight = rows * 2
     const sample = (gx, gy) => {
-      const sx = Math.min(img.width - 1, Math.floor((gx / cols) * img.width))
-      const sy = Math.min(img.height - 1, Math.floor((gy / pxHeight) * img.height))
-      const i = (sy * img.width + sx) * 4
-      const alpha = img.data[i + 3] / 255
-      const r = Math.round(img.data[i] * alpha)
-      const g = Math.round(img.data[i + 1] * alpha)
-      const b = Math.round(img.data[i + 2] * alpha)
+      const x = Math.min(sw - 1, Math.floor((gx / cols) * sw))
+      const y = Math.min(sh - 1, Math.floor((gy / pxHeight) * sh))
+      const pIdx = y * sw + x
+      if (bg[pIdx]) return [0, 0, 0]
+      const di = pIdx * 3
+      let r = grid[di]
+      let g = grid[di + 1]
+      let b = grid[di + 2]
+      if (r < 55 && g < 68 && b < 55) {
+        r = 58
+        g = 80
+        b = 64
+      }
       return [r, g, b]
     }
 
+    const lines = []
     for (let row = 0; row < rows; row++) {
       let line = ''
       const topY = row * 2
       const botY = row * 2 + 1
       for (let col = 0; col < cols; col++) {
         const [tr, tg, tb] = sample(col, topY)
-        const [br, bg, bb] = sample(col, botY)
-        line += `\x1b[38;2;${tr};${tg};${tb}m\x1b[48;2;${br};${bg};${bb}m▀`
+        const [br, bgc, bb] = sample(col, botY)
+        line += `\x1b[38;2;${tr};${tg};${tb}m\x1b[48;2;${br};${bgc};${bb}m▀`
       }
       lines.push(`${line}${ANSI.reset}${ANSI.bgBlack}`)
     }
@@ -146,16 +207,193 @@ function clearTerminalPureBlack() {
   process.stdout.write(out)
 }
 
-async function playOpenAnimation({ rootDir, localUrl, reviewMode, publicUrl }) {
-  const logoLines = renderLogoHalfBlocks(26, 12)
-  const isTty = Boolean(process.stdout.isTTY)
+function drawLogoAt(logoLines, startRow, startCol, footerText = '') {
+  clearTerminalPureBlack()
+  let buf = ANSI.bgBlack
+  for (let i = 0; i < logoLines.length; i++) {
+    const r = Math.max(1, startRow + i)
+    const c = Math.max(1, startCol)
+    buf += `\x1b[${r};${c}H${ANSI.bgBlack}${logoLines[i]}`
+  }
+  if (footerText) {
+    const fr = Math.max(1, startRow + logoLines.length + 1)
+    const fc = Math.max(1, startCol + 4)
+    buf += `\x1b[${fr};${fc}H${ANSI.bgBlack}${footerText}`
+  }
+  process.stdout.write(buf)
+}
 
+async function playSplashToTopLeft(logoLines) {
+  const termRows = process.stdout.rows || 36
+  const termCols = process.stdout.columns || 100
+  const logoCols = 24
+  const centerRow = Math.max(2, Math.floor((termRows - logoLines.length - 2) / 2))
+  const centerCol = Math.max(3, Math.floor((termCols - logoCols) / 2))
+  const targetRow = 2
+  const targetCol = 3
+
+  const title = `${ANSI.bold}${ANSI.white}mercury${ANSI.green}_${ANSI.reset}${ANSI.bgBlack}  ${ANSI.green}^‿^${ANSI.reset}${ANSI.bgBlack}`
+
+  process.stdout.write(ANSI.enterAltScreen + ANSI.hideCursor)
+  clearTerminalPureBlack()
+
+  drawLogoAt(logoLines, centerRow, centerCol, title)
+  await sleep(320)
+  drawLogoAt(logoLines, Math.max(1, centerRow - 1), centerCol, title)
+  await sleep(130)
+  drawLogoAt(logoLines, centerRow, centerCol, title)
+  await sleep(320)
+
+  const steps = 9
+  for (let s = 1; s <= steps; s++) {
+    const t = s / steps
+    const ease = 1 - Math.pow(1 - t, 3)
+    const r = Math.round(centerRow + (targetRow - centerRow) * ease)
+    const c = Math.round(centerCol + (targetCol - centerCol) * ease)
+    drawLogoAt(logoLines, r, c, s < 4 ? title : '')
+    await sleep(48)
+  }
+}
+
+function renderHomeMenu(logoLines, selectedIdx, subview) {
+  clearTerminalPureBlack()
+  let buf = ANSI.bgBlack
+
+  const headerInfo = [
+    '',
+    `${ANSI.bold}${ANSI.white}mercury${ANSI.green}_${ANSI.reset}${ANSI.bgBlack} ${ANSI.dim}v${MERCURY_CONFIG.version}${ANSI.reset}`,
+    `${ANSI.dim}your codebase, live for any LLM${ANSI.reset}`,
+    '',
+    `${ANSI.green}^‿^${ANSI.reset}${ANSI.bgBlack} ${ANSI.white}zero storage · zero auth · 100% local${ANSI.reset}`,
+    '',
+    `${ANSI.dim}Use ↑/↓ + Enter or press 1–4${ANSI.reset}`,
+  ]
+
+  for (let i = 0; i < logoLines.length; i++) {
+    const r = 2 + i
+    const right = headerInfo[i] ?? ''
+    buf += `\x1b[${r};3H${ANSI.bgBlack}${logoLines[i]}   ${right}`
+  }
+
+  let row = 2 + logoLines.length + 1
+  buf += `\x1b[${row};3H${ANSI.bgBlack}${ANSI.cyan}${ANSI.bold}ABOUT US${ANSI.reset}${ANSI.bgBlack}`
+  row++
+  buf += `\x1b[${row};3H${ANSI.bgBlack}${ANSI.white}Mercury is an open-source CLI that bridges your local project to ChatGPT${ANSI.reset}`
+  row++
+  buf += `\x1b[${row};3H${ANSI.bgBlack}${ANSI.white}or any LLM with real-time codebase context and live terminal diffs.${ANSI.reset}`
+  row += 2
+
+  if (subview === 'extension') {
+    buf += `\x1b[${row};3H${ANSI.bgBlack}${ANSI.green}${ANSI.bold}DOWNLOAD EXTENSION (Chrome / Chromium)${ANSI.reset}${ANSI.bgBlack}`
+    row += 2
+    buf += `\x1b[${row};3H${ANSI.bgBlack}${ANSI.white}1. Clone or pull: ${ANSI.cyan}https://github.com/sanketpadhyal/Mercury${ANSI.reset}`
+    row++
+    buf += `\x1b[${row};3H${ANSI.bgBlack}${ANSI.white}2. Open ${ANSI.cyan}chrome://extensions${ANSI.white} and enable Developer Mode${ANSI.reset}`
+    row++
+    buf += `\x1b[${row};3H${ANSI.bgBlack}${ANSI.white}3. Click "Load unpacked" and select the Mercury extension folder${ANSI.reset}`
+    row++
+    buf += `\x1b[${row};3H${ANSI.bgBlack}${ANSI.white}4. Start Mercury Server and chat normally in ChatGPT / Gemini / Claude${ANSI.reset}`
+    row += 2
+    buf += `\x1b[${row};3H${ANSI.bgBlack}${ANSI.dim}Press Enter or Esc to return to options...${ANSI.reset}`
+    process.stdout.write(buf)
+    return
+  }
+
+  buf += `\x1b[${row};3H${ANSI.bgBlack}${ANSI.cyan}${ANSI.bold}OPTIONS${ANSI.reset}${ANSI.bgBlack}`
+  row++
+
+  const options = [
+    { label: 'Start Server', hint: 'start local MCP & HTTP bridge (auto-apply)' },
+    { label: 'Start Server (--review)', hint: 'confirm [y/N] before applying edits' },
+    { label: 'Download Extension', hint: 'connect normal ChatGPT / Gemini / Claude web UI' },
+    { label: 'Exit', hint: 'quit mercury' },
+  ]
+
+  for (let i = 0; i < options.length; i++) {
+    const active = i === selectedIdx
+    const prefix = active ? `${ANSI.green}${ANSI.bold}› ` : `${ANSI.dim}  `
+    const title = active ? `${ANSI.green}${ANSI.bold}[${i + 1}] ${options[i].label}` : `${ANSI.white}[${i + 1}] ${options[i].label}`
+    const hint = `${ANSI.dim} — ${options[i].hint}${ANSI.reset}`
+    buf += `\x1b[${row + i};3H${ANSI.bgBlack}${prefix}${title}${hint}`
+  }
+
+  process.stdout.write(buf)
+}
+
+function promptInteractiveMenu(logoLines) {
+  return new Promise((resolve) => {
+    let selected = 0
+    let subview = 'menu'
+
+    if (process.stdin.isTTY) {
+      process.stdin.setRawMode(true)
+    }
+    process.stdin.resume()
+    process.stdin.setEncoding('utf8')
+
+    renderHomeMenu(logoLines, selected, subview)
+
+    const finish = (choice) => {
+      process.stdin.off('data', onData)
+      if (process.stdin.isTTY) {
+        process.stdin.setRawMode(false)
+      }
+      process.stdin.pause()
+      resolve(choice)
+    }
+
+    const onData = (key) => {
+      if (key === '\u0003' || key === 'q') {
+        finish('exit')
+        return
+      }
+
+      if (subview === 'extension') {
+        if (key === '\r' || key === '\n' || key === '\u001b') {
+          subview = 'menu'
+          renderHomeMenu(logoLines, selected, subview)
+        }
+        return
+      }
+
+      if (key === '\u001b[A' || key === 'k') {
+        selected = (selected + 3) % 4
+        renderHomeMenu(logoLines, selected, subview)
+      } else if (key === '\u001b[B' || key === 'j') {
+        selected = (selected + 1) % 4
+        renderHomeMenu(logoLines, selected, subview)
+      } else if (key === '1') {
+        finish('start')
+      } else if (key === '2') {
+        finish('review')
+      } else if (key === '3') {
+        subview = 'extension'
+        renderHomeMenu(logoLines, selected, subview)
+      } else if (key === '4') {
+        finish('exit')
+      } else if (key === '\r' || key === '\n') {
+        if (selected === 0) finish('start')
+        else if (selected === 1) finish('review')
+        else if (selected === 2) {
+          subview = 'extension'
+          renderHomeMenu(logoLines, selected, subview)
+        } else finish('exit')
+      }
+    }
+
+    process.stdin.on('data', onData)
+  })
+}
+
+function renderServerHeader(logoLines, { rootDir, localUrl, reviewMode, publicUrl }) {
+  clearTerminalPureBlack()
+  let buf = ANSI.bgBlack
   const infoLines = [
     '',
     `${ANSI.bold}${ANSI.white}mercury${ANSI.green}_${ANSI.reset}${ANSI.bgBlack} ${ANSI.dim}v${MERCURY_CONFIG.version}${ANSI.reset}`,
-    `${ANSI.dim}your codebase, live for any MCP LLM${ANSI.reset}`,
+    `${ANSI.dim}your codebase, live for any LLM${ANSI.reset}`,
     '',
-    `${ANSI.green}^‿^${ANSI.reset}${ANSI.bgBlack} ${ANSI.white}ribbit! live socket ready${ANSI.reset}`,
+    `${ANSI.green}^‿^${ANSI.reset}${ANSI.bgBlack} ${ANSI.white}server live & listening${ANSI.reset}`,
     '',
     `${ANSI.dim}workspace:${ANSI.reset}${ANSI.bgBlack} ${ANSI.white}${rootDir}${ANSI.reset}`,
     `${ANSI.dim}mode:${ANSI.reset}${ANSI.bgBlack}      ${reviewMode ? `${ANSI.yellow}review [y/N]${ANSI.reset}` : `${ANSI.green}auto-apply${ANSI.reset}`}`,
@@ -167,54 +405,13 @@ async function playOpenAnimation({ rootDir, localUrl, reviewMode, publicUrl }) {
     `${ANSI.dim}Waiting for LLM activity... (Ctrl+C to stop)${ANSI.reset}`,
   ]
 
-  const renderFrame = (startRow, visibleRows, typedTitleLen) => {
-    const total = Math.max(logoLines.length, infoLines.length)
-    let buf = ANSI.bgBlack
-    for (let r = 1; r < startRow; r++) {
-      buf += `\x1b[${r};1H${ANSI.bgBlack}\x1b[K`
-    }
-    for (let i = 0; i < total; i++) {
-      const row = startRow + i
-      const logoPart = i < visibleRows && i < logoLines.length
-        ? `  ${logoLines[i]}   `
-        : `  ${' '.repeat(26)}   `
-      let infoPart = infoLines[i] ?? ''
-      if (i === 1 && typedTitleLen !== undefined) {
-        const slice = 'mercury_'.slice(0, typedTitleLen)
-        infoPart = `${ANSI.bold}${ANSI.white}${slice}${ANSI.reset}${ANSI.bgBlack}`
-      }
-      buf += `\x1b[${row};1H${ANSI.bgBlack}${logoPart}${infoPart}\x1b[K`
-    }
-    for (let k = 0; k < 3; k++) {
-      buf += `\x1b[${startRow + total + k};1H${ANSI.bgBlack}\x1b[K`
-    }
-    buf += `\x1b[${startRow + total + 1};1H${ANSI.bgBlack}`
-    process.stdout.write(buf)
+  const total = Math.max(logoLines.length, infoLines.length)
+  for (let i = 0; i < total; i++) {
+    const logoPart = i < logoLines.length ? `${logoLines[i]}   ` : `${' '.repeat(24)}   `
+    buf += `\x1b[${2 + i};3H${ANSI.bgBlack}${logoPart}${infoLines[i] ?? ''}\x1b[K`
   }
-
-  if (!isTty) {
-    renderFrame(2, logoLines.length)
-    return
-  }
-
-  process.stdout.write(ANSI.enterAltScreen + ANSI.hideCursor)
-  clearTerminalPureBlack()
-
-  try {
-    for (let r = 2; r <= logoLines.length; r += 2) {
-      renderFrame(2, r, Math.min(8, r))
-      await sleep(36)
-    }
-
-    renderFrame(1, logoLines.length, 8)
-    await sleep(110)
-    renderFrame(3, logoLines.length, 8)
-    await sleep(95)
-    renderFrame(2, logoLines.length, 8)
-    await sleep(70)
-  } finally {
-    process.stdout.write(ANSI.showCursor)
-  }
+  buf += `\x1b[${2 + total + 1};1H${ANSI.bgBlack}`
+  process.stdout.write(buf)
 }
 
 function parseArgs(argv) {
@@ -223,6 +420,7 @@ function parseArgs(argv) {
     dir: process.cwd(),
     review: false,
     noTunnel: false,
+    startDirect: false,
   }
 
   for (let i = 0; i < argv.length; i++) {
@@ -230,13 +428,19 @@ function parseArgs(argv) {
     if (arg === '-p' || arg === '--port') {
       const n = Number(argv[++i])
       if (!Number.isNaN(n) && n > 0) args.port = n
+      args.startDirect = true
     } else if (arg === '-d' || arg === '--dir') {
       const d = argv[++i]
       if (d) args.dir = d
+      args.startDirect = true
     } else if (arg === '-r' || arg === '--review') {
       args.review = true
+      args.startDirect = true
     } else if (arg === '--no-tunnel') {
       args.noTunnel = true
+      args.startDirect = true
+    } else if (arg === '--start') {
+      args.startDirect = true
     } else if (arg === '-v' || arg === '--version') {
       console.log(`${MERCURY_CONFIG.cli} v${MERCURY_CONFIG.version}`)
       process.exit(0)
@@ -566,10 +770,8 @@ function readJson(req) {
   })
 }
 
-async function main() {
-  const args = parseArgs(process.argv.slice(2))
-  const rootDir = path.resolve(args.dir)
-  const localUrl = `http://127.0.0.1:${args.port}${MERCURY_CONFIG.mcpPath}`
+async function startServer({ rootDir, port, reviewMode, noTunnel, logoLines }) {
+  const localUrl = `http://127.0.0.1:${port}${MERCURY_CONFIG.mcpPath}`
 
   const server = http.createServer(async (req, res) => {
     res.setHeader('Access-Control-Allow-Origin', '*')
@@ -613,7 +815,7 @@ async function main() {
           res.setHeader('mcp-session-id', sid)
           log('ℹ', ANSI.cyan, `LLM client connected (session ${String(sid).slice(0, 8)}...)`)
         }
-        const reply = await handleJsonRpc(rootDir, args.review, body)
+        const reply = await handleJsonRpc(rootDir, reviewMode, body)
         if (reply === null) {
           res.writeHead(202)
           res.end()
@@ -634,7 +836,7 @@ async function main() {
 
   await new Promise((resolve, reject) => {
     server.on('error', reject)
-    server.listen(args.port, '127.0.0.1', resolve)
+    server.listen(port, '127.0.0.1', resolve)
   })
 
   let tunnelProc = null
@@ -651,15 +853,13 @@ async function main() {
   process.on('SIGINT', shutdown)
   process.on('SIGTERM', shutdown)
 
-  await playOpenAnimation({ rootDir, localUrl, reviewMode: args.review })
+  renderServerHeader(logoLines, { rootDir, localUrl, reviewMode })
 
-  if (args.noTunnel) {
-    return
-  }
+  if (noTunnel) return
 
   let publicUrl = null
   try {
-    tunnelProc = spawn('cloudflared', ['tunnel', '--url', `http://127.0.0.1:${args.port}`], {
+    tunnelProc = spawn('cloudflared', ['tunnel', '--url', `http://127.0.0.1:${port}`], {
       stdio: ['ignore', 'pipe', 'pipe'],
     })
 
@@ -688,6 +888,51 @@ async function main() {
   } else {
     log('⚠', ANSI.yellow, 'cloudflared not found on PATH — running locally (install: brew install cloudflared)')
   }
+}
+
+async function main() {
+  const args = parseArgs(process.argv.slice(2))
+  const rootDir = path.resolve(args.dir)
+  const logoLines = renderLogoHalfBlocks(24, 11)
+  const isTty = Boolean(process.stdout.isTTY)
+
+  const cleanupTty = () => {
+    if (isTty) {
+      process.stdout.write(ANSI.showCursor + ANSI.exitAltScreen + ANSI.reset)
+    }
+  }
+
+  if (!isTty || args.startDirect) {
+    if (isTty) {
+      await playSplashToTopLeft(logoLines)
+      process.stdout.write(ANSI.showCursor)
+    }
+    await startServer({
+      rootDir,
+      port: args.port,
+      reviewMode: args.review,
+      noTunnel: args.noTunnel,
+      logoLines,
+    })
+    return
+  }
+
+  await playSplashToTopLeft(logoLines)
+  const choice = await promptInteractiveMenu(logoLines)
+
+  if (choice === 'exit') {
+    cleanupTty()
+    process.exit(0)
+  }
+
+  process.stdout.write(ANSI.showCursor)
+  await startServer({
+    rootDir,
+    port: args.port,
+    reviewMode: choice === 'review' || args.review,
+    noTunnel: args.noTunnel,
+    logoLines,
+  })
 }
 
 main().catch((err) => {
