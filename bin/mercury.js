@@ -32,10 +32,10 @@ const DEFAULT_IGNORES = new Set(['.git', 'node_modules', 'dist', 'build', '.next
 const BLOCKED_FILES = [/^\.git(\/|$)/, /^\.env($|\.)/i]
 
 const FROG_FRAMES = [
-  { arm: '╲', eyeL: '◉', eyeR: '◉', mouth: '╰─╯', dropY: 0, say: 'hi! ^‿^     ' },
-  { arm: '╱', eyeL: '◉', eyeR: '◉', mouth: '╰─╯', dropY: 0, say: 'hi! (*^▽^*) ' },
-  { arm: '│', eyeL: '─', eyeR: '─', mouth: '╰─╯', dropY: 1, say: 'ribbit!     ' },
-  { arm: '╱', eyeL: '^', eyeR: '^', mouth: '╰▽╯', dropY: 0, say: 'lets code! ⚡' },
+  { arm: '╲', eyeL: '◉', eyeR: '◉', mouth: '╰─╯', dropY: 0 },
+  { arm: '╱', eyeL: '◉', eyeR: '◉', mouth: '╰─╯', dropY: 0 },
+  { arm: '│', eyeL: '─', eyeR: '─', mouth: '╰─╯', dropY: 1 },
+  { arm: '╱', eyeL: '^', eyeR: '^', mouth: '╰▽╯', dropY: 0 },
 ]
 
 function buildFrogSprite(frame) {
@@ -43,7 +43,6 @@ function buildFrogSprite(frame) {
   const P = ANSI.pink
   const W = ANSI.white
   const S = ANSI.silver
-  const Y = ANSI.yellow
   const B = ANSI.bgBlack
   const R = ANSI.reset
 
@@ -53,12 +52,12 @@ function buildFrogSprite(frame) {
   const drop3 = frame.dropY === 1 ? `${S}▝▀▘${B}` : '   '
 
   return [
-    `${B}     ${G}▄▄▄▄     ▄▄▄▄     ${drop0}             ${R}${B}`,
-    `${B}    ${G}▐█${W}${frame.eyeL} ${G}█▌▄▄▄▐█${W}${frame.eyeR} ${G}█▌   ${drop1}  ${Y}${frame.say}${R}${B}`,
-    `${B}  ${G}${frame.arm}▝███████████████▘  ${drop2}             ${R}${B}`,
-    `${B}   ${G}▐██ ${P}// ${W}${frame.mouth} ${P}// ${G}██▌  ${drop3}             ${R}${B}`,
-    `${B}    ${G}▝▀▀▀▀▀▀▀▀▀▀▀▀▀▘                  ${R}${B}`,
-    `${B}      ${G}▘▘       ▝▝                    ${R}${B}`,
+    `${B}     ${G}▄▄▄▄     ▄▄▄▄     ${drop0}  ${R}${B}`,
+    `${B}    ${G}▐█${W}${frame.eyeL} ${G}█▌▄▄▄▐█${W}${frame.eyeR} ${G}█▌   ${drop1}  ${R}${B}`,
+    `${B}  ${G}${frame.arm}▝███████████████▘  ${drop2}  ${R}${B}`,
+    `${B}   ${G}▐██ ${P}// ${W}${frame.mouth} ${P}// ${G}██▌  ${drop3}  ${R}${B}`,
+    `${B}    ${G}▝▀▀▀▀▀▀▀▀▀▀▀▀▀▘       ${R}${B}`,
+    `${B}      ${G}▘▘       ▝▝         ${R}${B}`,
   ]
 }
 
@@ -111,7 +110,7 @@ function updateTopLeftFrog(frameIdx) {
 async function playSplashToTopLeft() {
   const termRows = process.stdout.rows || 36
   const termCols = process.stdout.columns || 100
-  const spriteWidth = 34
+  const spriteWidth = 28
   const centerRow = Math.max(2, Math.floor((termRows - 8) / 2))
   const centerCol = Math.max(2, Math.floor((termCols - spriteWidth) / 2))
   const targetRow = 2
@@ -159,7 +158,7 @@ function renderHomeMenu(frameIdx, selectedIdx, subview) {
   ]
 
   for (let i = 0; i < headerInfo.length; i++) {
-    buf += `\x1b[${3 + i};42H${ANSI.bgBlack}${headerInfo[i]}`
+    buf += `\x1b[${3 + i};32H${ANSI.bgBlack}${headerInfo[i]}`
   }
 
   let row = 10
@@ -288,7 +287,6 @@ function renderServerHeader({ rootDir, localUrl, reviewMode, publicUrl }) {
     eyeR: '^',
     mouth: '╰▽╯',
     dropY: 0,
-    say: 'live! ⚡     ',
   })
 
   for (let i = 0; i < sprite.length; i++) {
@@ -307,7 +305,7 @@ function renderServerHeader({ rootDir, localUrl, reviewMode, publicUrl }) {
   ]
 
   for (let i = 0; i < infoLines.length; i++) {
-    buf += `\x1b[${2 + i};42H${ANSI.bgBlack}${infoLines[i]}\x1b[K`
+    buf += `\x1b[${2 + i};32H${ANSI.bgBlack}${infoLines[i]}\x1b[K`
   }
 
   buf += `\x1b[10;1H${ANSI.bgBlack}`

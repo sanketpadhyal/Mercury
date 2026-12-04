@@ -397,25 +397,10 @@
   background: #0a0d0b;
 }
 
-.frog-speech-line {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  padding: 6px 11px;
-  border-radius: 8px;
-  background: #061108;
-  border: 1px solid #1b3823;
-  font-size: 12px;
-  width: fit-content;
-}
-
-.speech-face {
-  color: #7ee787;
-  font-weight: 700;
-}
-
-.speech-text {
-  color: #d1d5db;
+.brand-tagline {
+  margin: 0;
+  font-size: 13.5px;
+  color: #8b949e;
 }
 
 .downside-panel {
