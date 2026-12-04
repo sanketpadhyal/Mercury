@@ -498,9 +498,6 @@ function renderHomeMenu(rootDir, selectedIdx, subview) {
     return
   }
 
-  const aboutText =
-    'Mercury is an open-source CLI that connects your local codebase to ChatGPT or any LLM with real-time context and live colored diffs in your terminal.'
-  const aboutLines = wrapText(aboutText, Math.max(20, textWidth - 2))
   const options = initialized
     ? [
         { label: 'Start Server', hint: 'local MCP & HTTP bridge (auto-apply)' },
@@ -511,9 +508,11 @@ function renderHomeMenu(rootDir, selectedIdx, subview) {
     : [{ label: 'Setup Mercury', hint: 'initialize .mercury in this directory' }]
 
   const neededRowsForOptions = options.length + 2
-  const maxAboutLines = Math.max(1, termRows - row - neededRowsForOptions)
-
-  if (row <= termRows - neededRowsForOptions) {
+  if (!initialized && row <= termRows - neededRowsForOptions) {
+    const aboutText =
+      'Mercury is an open-source CLI that connects your local codebase to ChatGPT or any LLM with real-time context and live colored diffs in your terminal.'
+    const aboutLines = wrapText(aboutText, Math.max(20, textWidth - 2))
+    const maxAboutLines = Math.max(1, termRows - row - neededRowsForOptions)
     buf += `\x1b[${row};3H${ANSI.bgBlack}${ANSI.cyan}${ANSI.italic}a b o u t${ANSI.reset}${ANSI.bgBlack}`
     row++
     for (const line of aboutLines.slice(0, maxAboutLines)) {
