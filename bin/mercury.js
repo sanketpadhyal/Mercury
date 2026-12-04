@@ -14,7 +14,6 @@ const ANSI = {
   reset: '\x1b[0m',
   bold: '\x1b[1m',
   dim: '\x1b[2m',
-  italic: '\x1b[3m',
   red: '\x1b[31m',
   green: '\x1b[38;2;126;231;135m',
   yellow: '\x1b[33m',
@@ -507,19 +506,35 @@ function renderHomeMenu(rootDir, selectedIdx, subview) {
       ]
     : [{ label: 'Setup Mercury', hint: 'initialize .mercury in this directory' }]
 
+  const cardWidth = Math.max(28, Math.min(72, textWidth))
   const neededRowsForOptions = options.length + 2
-  if (!initialized && row <= termRows - neededRowsForOptions) {
-    const aboutText =
-      'Mercury is an open-source CLI that connects your local codebase to ChatGPT or any LLM with real-time context and live colored diffs in your terminal.'
-    const aboutLines = wrapText(aboutText, Math.max(20, textWidth - 2))
-    const maxAboutLines = Math.max(1, termRows - row - neededRowsForOptions)
-    buf += `\x1b[${row};3H${ANSI.bgBlack}${ANSI.cyan}${ANSI.italic}a b o u t${ANSI.reset}${ANSI.bgBlack}`
+  if (!initialized && row + 3 <= termRows - neededRowsForOptions) {
+    const innerWidth = cardWidth - 6
+    const rawLines = wrapText(
+      'Connect your codebase to ChatGPT or any LLM with zero auth & live colored diffs streaming straight to your terminal.',
+      innerWidth
+    )
+    const maxBodyLines = Math.max(1, termRows - row - neededRowsForOptions - 2)
+    const bodyLines = rawLines.slice(0, maxBodyLines)
+    const borderCol = '\x1b[38;2;42;62;50m'
+    const cardBg = '\x1b[48;2;7;10;9m'
+    const tagPlain = ' mercury · local mcp bridge '
+    const topFill = Math.max(0, cardWidth - 3 - tagPlain.length)
+    const styleBody = (str) =>
+      str
+        .replace('ChatGPT or any LLM', `${ANSI.cyan}ChatGPT or any LLM${ANSI.silver}`)
+        .replace('zero auth', `\x1b[38;2;238;134;150mzero auth${ANSI.silver}`)
+        .replace('live colored diffs', `${ANSI.green}live colored diffs${ANSI.silver}`)
+
+    buf += `\x1b[${row};3H${cardBg}${borderCol}╭─ ${ANSI.bold}${ANSI.white}mercury ${ANSI.green}· local mcp bridge ${borderCol}${'─'.repeat(topFill)}╮${ANSI.reset}`
     row++
-    for (const line of aboutLines.slice(0, maxAboutLines)) {
-      if (row > termRows - neededRowsForOptions) break
-      buf += `\x1b[${row};3H${ANSI.bgBlack}${ANSI.green}▎ ${ANSI.silver}${ANSI.italic}${line}${ANSI.reset}`
+    for (const line of bodyLines) {
+      const pad = ' '.repeat(Math.max(0, innerWidth - line.length))
+      buf += `\x1b[${row};3H${cardBg}${borderCol}│  ${ANSI.silver}${styleBody(line)}${pad}  ${borderCol}│${ANSI.reset}`
       row++
     }
+    buf += `\x1b[${row};3H${cardBg}${borderCol}╰${'─'.repeat(Math.max(0, cardWidth - 2))}╯${ANSI.reset}`
+    row++
     if (!compact && row <= termRows - neededRowsForOptions) {
       row++
     }
