@@ -46,9 +46,9 @@ function getTerminalSize() {
 }
 
 function getLogoSize(termRows, termCols) {
-  if (termRows <= 16 || termCols < 56) return { cols: 16, rows: 7 }
-  if (termRows <= 24 || termCols < 88) return { cols: 22, rows: 10 }
-  return { cols: 26, rows: 12 }
+  if (termRows <= 16 || termCols < 56) return { cols: 12, rows: 5 }
+  if (termRows <= 24 || termCols < 88) return { cols: 14, rows: 6 }
+  return { cols: 18, rows: 8 }
 }
 
 function wrapText(text, maxWidth) {
@@ -172,8 +172,8 @@ function renderLogoHalfBlocks(cols, rows) {
       }
 
       if (cnt === 0 || as / cnt < 0.25) return [0, 0, 0]
-      if (pinkCnt >= cnt * 0.14) return [238, 134, 150]
-      if (darkCnt >= cnt * 0.24) return [32, 44, 34]
+      if (pinkCnt >= cnt * 0.12) return [238, 134, 150]
+      if (darkCnt >= cnt * 0.34) return [32, 44, 34]
 
       return [Math.round(rs / cnt), Math.round(gs / cnt), Math.round(bs / cnt)]
     }
