@@ -3,7 +3,6 @@ const statusText = document.getElementById('statusText')
 const workspaceText = document.getElementById('workspaceText')
 const serverUrlInput = document.getElementById('serverUrl')
 const saveBtn = document.getElementById('saveBtn')
-const refreshBtn = document.getElementById('refreshBtn')
 const togglePanelBtn = document.getElementById('togglePanelBtn')
 const botGrid = document.getElementById('botGrid')
 
@@ -65,8 +64,6 @@ async function renderBots() {
 }
 
 async function refreshStatus() {
-  statusDot.className = 'dot'
-  statusText.textContent = 'Checking'
   const res = await sendMessage({ type: 'MERCURY_HEALTH' })
   if (res?.ok && res.data?.status === 'running') {
     statusDot.className = 'dot online'
@@ -75,7 +72,7 @@ async function refreshStatus() {
   } else {
     statusDot.className = 'dot offline'
     statusText.textContent = 'Offline'
-    workspaceText.textContent = res?.error || 'Run mercury in your project terminal'
+    workspaceText.textContent = res.error || 'Run mercury in your project terminal'
   }
 }
 
@@ -86,6 +83,7 @@ async function init() {
     serverUrlInput.value = cfg.serverUrl
   }
   await refreshStatus()
+  window.setInterval(() => void refreshStatus(), 1500)
 }
 
 saveBtn.addEventListener('click', async () => {
@@ -98,8 +96,6 @@ saveBtn.addEventListener('click', async () => {
     await refreshStatus()
   }
 })
-
-refreshBtn.addEventListener('click', refreshStatus)
 
 togglePanelBtn.addEventListener('click', async () => {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true })

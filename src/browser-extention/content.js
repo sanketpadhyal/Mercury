@@ -4,6 +4,8 @@
   let allFiles = []
   let autoApply = false
   let drawerOpen = false
+  let lastFilesKey = ''
+  let lastHistoryKey = ''
   const blockTimers = new WeakMap()
   const blockAppliedHashes = new WeakMap()
   const BOTS = globalThis.MERCURY_BOTS || []
@@ -61,20 +63,27 @@
     return (codeEl.textContent || codeEl.innerText || '').replace(/\r\n/g, '\n')
   }
 
-  function extractEditSpec(codeEl) {
+  function extractEditSpecs(codeEl) {
     const raw = readCodeText(codeEl)
     const trimmed = raw.trim()
-    if (!trimmed) return null
+    if (!trimmed) return []
 
-    if (trimmed.startsWith('{') && trimmed.endsWith('}')) {
+    const normalizeItem = (item) =>
+      item &&
+      typeof item.path === 'string' &&
+      (Array.isArray(item.edits) || typeof item.newContent === 'string')
+        ? [{ path: item.path, edits: item.edits, newContent: item.newContent }]
+        : []
+
+    if ((trimmed.startsWith('{') && trimmed.endsWith('}')) || (trimmed.startsWith('[') && trimmed.endsWith(']'))) {
       try {
         const parsed = JSON.parse(trimmed)
-        if (
-          parsed &&
-          typeof parsed.path === 'string' &&
-          (Array.isArray(parsed.edits) || typeof parsed.newContent === 'string')
-        ) {
-          return { path: parsed.path, edits: parsed.edits, newContent: parsed.newContent }
+        if (Array.isArray(parsed)) {
+          const items = parsed.flatMap(normalizeItem)
+          if (items.length > 0) return items
+        } else {
+          const single = normalizeItem(parsed)
+          if (single.length > 0) return single
         }
       } catch {
         void 0
@@ -87,16 +96,18 @@
       /^(?:\/\/|#|\/\*|<!--)\s*(?:path|file)\s*:\s*([^\s*]+)(?:\s*\*\/|\s*-->)?$/i
     )
     if (headerMatch) {
-      return {
-        path: headerMatch[1],
-        newContent: lines.slice(1).join('\n'),
-      }
+      return [
+        {
+          path: headerMatch[1],
+          newContent: lines.slice(1).join('\n'),
+        },
+      ]
     }
 
     const className = codeEl.className || ''
     const langPathMatch = className.match(/language-[^:\s]+:([^\s]+)/)
     if (langPathMatch) {
-      return { path: langPathMatch[1], newContent: raw }
+      return [{ path: langPathMatch[1], newContent: raw }]
     }
 
     const pre = codeEl.closest('pre')
@@ -106,37 +117,42 @@
     const combined = `${headerText}\n${prevText}`
     const pathCandidate = combined.match(/([a-zA-Z0-9_./-]+\/[a-zA-Z0-9_.-]+\.[a-zA-Z0-9]{1,8})/)
     if (pathCandidate) {
-      return { path: pathCandidate[1], newContent: raw }
+      return [{ path: pathCandidate[1], newContent: raw }]
     }
 
-    return null
+    return []
   }
 
   async function applySpecFromCode(codeEl, btn) {
-    const spec = extractEditSpec(codeEl)
-    if (!spec) return null
-    const payloadHash = `${spec.path}:${spec.newContent ?? JSON.stringify(spec.edits)}`
+    const specs = extractEditSpecs(codeEl)
+    if (specs.length === 0) return null
+    const payloadHash = JSON.stringify(specs)
     if (btn) {
       btn.disabled = true
       btn.textContent = 'Applying...'
     }
-    const res = await sendBg({
-      type: 'MERCURY_TOOL',
-      name: 'apply_edit',
-      args: spec,
-    })
+    let lastRes = null
+    const labels = []
+    for (const spec of specs) {
+      lastRes = await sendBg({
+        type: 'MERCURY_TOOL',
+        name: 'apply_edit',
+        args: spec,
+      })
+      if (!lastRes?.ok) break
+      labels.push(spec.path)
+    }
     if (btn) {
       btn.disabled = false
-      if (res?.ok) {
+      if (lastRes?.ok) {
         blockAppliedHashes.set(codeEl, payloadHash)
         btn.classList.add('applied')
-        btn.textContent = `Applied (${activeLlm}) · ${spec.path}`
-        void syncWorkspace()
+        btn.textContent = `Applied (${activeLlm}) · ${labels.join(', ')}`
       } else {
-        btn.textContent = `Failed (${res?.error || 'error'})`
+        btn.textContent = `Failed (${lastRes?.error || 'error'})`
       }
     }
-    return res
+    return lastRes
   }
 
   function scheduleAutoApply(codeEl, btn) {
@@ -151,13 +167,13 @@
         return
       }
       const rawText = readCodeText(codeEl).trim()
-      if (rawText.startsWith('{') && !rawText.endsWith('}')) {
+      if ((rawText.startsWith('{') && !rawText.endsWith('}')) || (rawText.startsWith('[') && !rawText.endsWith(']'))) {
         scheduleAutoApply(codeEl, btn)
         return
       }
-      const spec = extractEditSpec(codeEl)
-      if (!spec) return
-      const payloadHash = `${spec.path}:${spec.newContent ?? JSON.stringify(spec.edits)}`
+      const specs = extractEditSpecs(codeEl)
+      if (specs.length === 0) return
+      const payloadHash = JSON.stringify(specs)
       if (blockAppliedHashes.get(codeEl) === payloadHash) return
       void applySpecFromCode(codeEl, btn)
     }, 1400)
@@ -170,8 +186,8 @@
     for (const codeEl of blocks) {
       const pre = codeEl.closest('pre')
       if (!pre) continue
-      const spec = extractEditSpec(codeEl)
-      if (!spec) continue
+      const specs = extractEditSpecs(codeEl)
+      if (specs.length === 0) continue
 
       const rawSnapshot = readCodeText(codeEl)
       let btn = pre.nextElementSibling
@@ -188,7 +204,7 @@
       if (codeEl.dataset.mercuryLen !== String(rawSnapshot.length)) {
         codeEl.dataset.mercuryLen = String(rawSnapshot.length)
         btn.classList.remove('applied')
-        btn.textContent = `Apply to ${spec.path}`
+        btn.textContent = `Apply to ${specs.map((s) => s.path).join(', ')}`
         if (autoApply) {
           scheduleAutoApply(codeEl, btn)
         }
@@ -205,14 +221,14 @@
           <img src="${logoUrl}" alt="Mercury" class="mercury-head-logo" />
           <div>
             <div class="mercury-drawer-title">Mercury</div>
-            <div class="mercury-drawer-sub">${activeLlm} · live codebase bridge</div>
+            <div class="mercury-drawer-sub">${activeLlm} · live</div>
           </div>
         </div>
         <button type="button" class="mercury-close-btn" id="mercuryCloseBtn">Done</button>
       </div>
       <div class="mercury-drawer-body">
         <div class="mercury-card">
-          <div class="mercury-status-line" id="mercuryStatusLine">Checking local server...</div>
+          <div class="mercury-status-line" id="mercuryStatusLine">Connecting...</div>
           <div class="mercury-toggle-row">
             <span>Auto-apply</span>
             <button type="button" role="switch" aria-checked="false" class="mercury-switch" id="mercuryAutoApply">
@@ -220,15 +236,11 @@
             </button>
           </div>
         </div>
-        <div class="mercury-card">
-          <div class="mercury-bot-strip" id="mercuryBotStrip"></div>
-        </div>
         <div class="mercury-row">
           <input type="text" class="mercury-input" id="mercuryFilterInput" placeholder="Filter files..." />
         </div>
         <button type="button" class="mercury-btn mercury-btn-primary" id="mercuryInjectContextBtn">Share Entire Codebase (${activeLlm})</button>
         <div class="mercury-row">
-          <button type="button" class="mercury-btn" id="mercuryRefreshBtn" style="flex:1">Sync</button>
           <button type="button" class="mercury-btn" id="mercuryApplyAllBtn" style="flex:1">Apply All</button>
           <button type="button" class="mercury-btn" id="mercuryUndoBtn" style="flex:1">Undo</button>
         </div>
@@ -250,9 +262,7 @@
   const pillDot = document.getElementById('mercuryPillDot')
   const closeBtn = document.getElementById('mercuryCloseBtn')
   const statusLine = document.getElementById('mercuryStatusLine')
-  const botStrip = document.getElementById('mercuryBotStrip')
   const filterInput = document.getElementById('mercuryFilterInput')
-  const refreshBtn = document.getElementById('mercuryRefreshBtn')
   const injectContextBtn = document.getElementById('mercuryInjectContextBtn')
   const applyAllBtn = document.getElementById('mercuryApplyAllBtn')
   const undoBtn = document.getElementById('mercuryUndoBtn')
@@ -261,41 +271,15 @@
   const logEl = document.getElementById('mercuryLog')
   const autoApplyCheckbox = document.getElementById('mercuryAutoApply')
 
-  function renderBotStrip() {
-    botStrip.innerHTML = ''
-    for (const bot of BOTS) {
-      const chip = document.createElement('button')
-      chip.type = 'button'
-      chip.className = `mercury-bot-chip${bot.id === activeLlm ? ' active' : ''}`
-      chip.title = `Switch to ${bot.name}`
-      const iconWrap = document.createElement('div')
-      iconWrap.className = 'mercury-bot-icon'
-      if (bot.logo) {
-        const img = document.createElement('img')
-        img.src = chrome.runtime.getURL(bot.logo)
-        img.alt = bot.name
-        img.className = 'mercury-bot-logo-img'
-        iconWrap.appendChild(img)
-      } else {
-        iconWrap.style.color = bot.tint || '#1d1d1f'
-        iconWrap.innerHTML = bot.svg || ''
-      }
-      const name = document.createElement('span')
-      name.textContent = bot.name
-      chip.appendChild(iconWrap)
-      chip.appendChild(name)
-      chip.addEventListener('click', () => {
-        window.open(bot.url, '_blank', 'noopener')
-      })
-      botStrip.appendChild(chip)
-    }
-  }
-
   function setLog(text) {
     logEl.textContent = text
   }
 
   function renderHistory(sharedContext) {
+    const key = JSON.stringify({ goal: sharedContext?.goal, edits: sharedContext?.recentEdits?.slice(0, 4) })
+    if (key === lastHistoryKey) return
+    lastHistoryKey = key
+
     historyEl.innerHTML = ''
     const edits = sharedContext?.recentEdits || []
     const goal = sharedContext?.goal || ''
@@ -308,7 +292,7 @@
     if (edits.length === 0) {
       const empty = document.createElement('div')
       empty.className = 'mercury-history-item'
-      empty.textContent = 'No shared edits yet across LLMs'
+      empty.textContent = 'Live edits appear here'
       historyEl.appendChild(empty)
       return
     }
@@ -328,7 +312,7 @@
     const q = query.trim().toLowerCase()
     const filtered = q ? allFiles.filter((f) => f.toLowerCase().includes(q)) : allFiles
     fileListEl.innerHTML = ''
-    for (const filePath of filtered.slice(0, 60)) {
+    for (const filePath of filtered.slice(0, 80)) {
       const row = document.createElement('div')
       row.className = 'mercury-file-item'
       const name = document.createElement('span')
@@ -345,12 +329,17 @@
           setLog(`Error: ${res?.error || 'failed'}`)
           return
         }
-        const snippet = `// path: ${filePath}\n${res.text}\n\nWhen editing, output a fenced code block starting with "// path: ${filePath}".`
+        const snippet = [
+          `// path: ${filePath}`,
+          res.text,
+          '',
+          `To edit ${filePath}, NEVER rewrite the entire file. Output ONLY a JSON patch block: {"path":"${filePath}","edits":[{"search":"exact existing lines","replace":"updated lines"}]}`,
+        ].join('\n')
         if (insertIntoComposer(snippet)) {
-          setLog(`Injected ${filePath} into ${activeLlm}`)
+          setLog(`Injected ${filePath}`)
         } else {
           await navigator.clipboard.writeText(snippet).catch(() => void 0)
-          setLog(`Copied ${filePath} to clipboard`)
+          setLog(`Copied ${filePath}`)
         }
       })
       row.appendChild(name)
@@ -359,7 +348,24 @@
     }
   }
 
-  async function syncWorkspace() {
+  function applyLiveSnapshot(payload) {
+    if (!payload) return
+    pillDot.className = 'mercury-pill-dot online'
+    statusLine.textContent = payload.workspace || 'Connected'
+    renderHistory(payload.sharedContext)
+
+    if (Array.isArray(payload.files)) {
+      const filesKey = `${payload.files.length}:${payload.files[0] || ''}:${payload.files[payload.files.length - 1] || ''}`
+      if (filesKey !== lastFilesKey) {
+        lastFilesKey = filesKey
+        allFiles = payload.files
+        renderFiles(filterInput.value)
+      }
+      setLog(`Live · ${allFiles.length} files`)
+    }
+  }
+
+  async function refreshLiveFallback() {
     const health = await sendBg({ type: 'MERCURY_HEALTH' })
     if (health?.ok && health.data?.status === 'running') {
       pillDot.className = 'mercury-pill-dot online'
@@ -367,13 +373,16 @@
       renderHistory(health.data.sharedContext)
       const res = await sendBg({ type: 'MERCURY_TOOL', name: 'list_files', args: {} })
       if (res?.ok) {
-        allFiles = (res.text || '').split('\n').filter(Boolean)
-        renderFiles(filterInput.value)
-        setLog(`Synced ${allFiles.length} files`)
+        const nextFiles = (res.text || '').split('\n').filter(Boolean)
+        applyLiveSnapshot({
+          workspace: health.data.workspace,
+          files: nextFiles,
+          sharedContext: health.data.sharedContext,
+        })
       }
     } else {
       pillDot.className = 'mercury-pill-dot offline'
-      statusLine.textContent = 'Offline — run mercury in your terminal'
+      statusLine.textContent = 'Offline — run mercury'
     }
   }
 
@@ -381,26 +390,27 @@
     drawerOpen = typeof force === 'boolean' ? force : !drawerOpen
     drawer.classList.toggle('hidden', !drawerOpen)
     if (drawerOpen) {
-      void syncWorkspace()
+      void refreshLiveFallback()
     }
   }
 
   pill.addEventListener('click', () => toggleDrawer())
   closeBtn.addEventListener('click', () => toggleDrawer(false))
-  refreshBtn.addEventListener('click', () => void syncWorkspace())
+
   let filterTimer = null
   filterInput.addEventListener('input', () => {
     if (filterTimer) window.clearTimeout(filterTimer)
     filterTimer = window.setTimeout(() => renderFiles(filterInput.value), 120)
   })
+
   autoApplyCheckbox.addEventListener('click', () => {
     autoApply = !autoApply
     autoApplyCheckbox.setAttribute('aria-checked', String(autoApply))
-    setLog(autoApply ? 'Auto-apply enabled' : 'Manual apply mode')
+    setLog(autoApply ? 'Auto-apply active' : 'Manual apply mode')
   })
 
   injectContextBtn.addEventListener('click', async () => {
-    setLog('Sharing entire directory & context...')
+    setLog('Sharing entire directory...')
     const res = await sendBg({
       type: 'MERCURY_TOOL',
       name: 'get_shared_context',
@@ -411,20 +421,20 @@
       return
     }
     if (insertIntoComposer(res.text)) {
-      setLog(`Shared entire codebase (${allFiles.length} files) into ${activeLlm}`)
+      setLog(`Shared ${allFiles.length} files (${activeLlm})`)
     } else {
       await navigator.clipboard.writeText(res.text).catch(() => void 0)
-      setLog(`Copied entire codebase (${allFiles.length} files)`)
+      setLog(`Copied ${allFiles.length} files`)
     }
   })
 
   applyAllBtn.addEventListener('click', async () => {
     const buttons = Array.from(document.querySelectorAll('.mercury-inline-apply-btn:not(.applied)'))
     if (buttons.length === 0) {
-      setLog('No pending code blocks to apply')
+      setLog('No pending code blocks')
       return
     }
-    setLog(`Applying ${buttons.length} code block(s)...`)
+    setLog(`Applying ${buttons.length} edit(s)...`)
     for (const btn of buttons) {
       const pre = btn.previousElementSibling
       const codeEl = pre?.querySelector('code')
@@ -432,7 +442,7 @@
         await applySpecFromCode(codeEl, btn)
       }
     }
-    setLog(`Applied ${buttons.length} code block(s)`)
+    setLog(`Applied ${buttons.length} edit(s)`)
   })
 
   undoBtn.addEventListener('click', async () => {
@@ -440,7 +450,6 @@
     const res = await sendBg({ type: 'MERCURY_TOOL', name: 'undo_edit', args: {} })
     if (res?.ok) {
       setLog(res.text || 'Reverted')
-      void syncWorkspace()
     } else {
       setLog(`Error: ${res?.error || 'failed'}`)
     }
@@ -449,6 +458,15 @@
   chrome.runtime.onMessage.addListener((msg) => {
     if (msg?.type === 'MERCURY_TOGGLE_PANEL') {
       toggleDrawer()
+      return
+    }
+    if (msg?.type === 'MERCURY_LIVE_EVENT' && msg.payload) {
+      applyLiveSnapshot(msg.payload)
+      return
+    }
+    if (msg?.type === 'MERCURY_LIVE_OFFLINE') {
+      pillDot.className = 'mercury-pill-dot offline'
+      statusLine.textContent = 'Offline — run mercury'
     }
   })
 
@@ -459,7 +477,6 @@
   })
   observer.observe(document.body, { childList: true, subtree: true, characterData: true })
 
-  renderBotStrip()
-  void syncWorkspace()
+  void refreshLiveFallback()
   scanCodeBlocks()
 })()

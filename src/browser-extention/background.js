@@ -1,4 +1,6 @@
 const DEFAULT_SERVER_URL = 'http://127.0.0.1:3333'
+let streamAbort = null
+let streamActive = false
 
 async function getServerUrl() {
   const stored = await chrome.storage.local.get(['mercuryUrl'])
@@ -43,8 +45,95 @@ async function callMcpTool(name, args = {}, llm = 'browser') {
   return payload.result?.content?.[0]?.text || ''
 }
 
+async function broadcastToTabs(message) {
+  try {
+    const tabs = await chrome.tabs.query({})
+    for (const tab of tabs) {
+      if (!tab.id || !tab.url || !tab.url.startsWith('http')) continue
+      chrome.tabs.sendMessage(tab.id, message, () => {
+        void chrome.runtime.lastError
+      })
+    }
+  } catch {
+    void 0
+  }
+}
+
+async function startEventStream() {
+  if (streamActive) return
+  streamActive = true
+
+  while (streamActive) {
+    const controller = new AbortController()
+    streamAbort = controller
+    try {
+      const baseUrl = await getServerUrl()
+      const res = await fetch(`${baseUrl}/events`, {
+        method: 'GET',
+        headers: { Accept: 'text/event-stream' },
+        signal: controller.signal,
+      })
+      if (!res.ok || !res.body) {
+        throw new Error('Stream unavailable')
+      }
+
+      const reader = res.body.getReader()
+      const decoder = new TextDecoder()
+      let buffer = ''
+
+      while (true) {
+        const { done, value } = await reader.read()
+        if (done) break
+        buffer += decoder.decode(value, { stream: true })
+        const parts = buffer.split('\n\n')
+        buffer = parts.pop() || ''
+
+        for (const chunk of parts) {
+          const dataLines = chunk
+            .split('\n')
+            .filter((line) => line.startsWith('data:'))
+            .map((line) => line.slice(5).trim())
+          if (dataLines.length === 0) continue
+          try {
+            const payload = JSON.parse(dataLines.join('\n'))
+            await broadcastToTabs({ type: 'MERCURY_LIVE_EVENT', payload })
+          } catch {
+            void 0
+          }
+        }
+      }
+    } catch {
+      await broadcastToTabs({ type: 'MERCURY_LIVE_OFFLINE' })
+    }
+    await new Promise((r) => setTimeout(r, 1500))
+  }
+}
+
+function restartStream() {
+  if (streamAbort) {
+    streamAbort.abort()
+    streamAbort = null
+  }
+  if (!streamActive) {
+    void startEventStream()
+  }
+}
+
+chrome.runtime.onInstalled.addListener(() => {
+  void startEventStream()
+})
+
+chrome.runtime.onStartup.addListener(() => {
+  void startEventStream()
+})
+
+void startEventStream()
+
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   ;(async () => {
+    if (!streamActive) {
+      void startEventStream()
+    }
     if (msg?.type === 'MERCURY_GET_CONFIG') {
       const serverUrl = await getServerUrl()
       sendResponse({ ok: true, serverUrl })
@@ -56,6 +145,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
         .replace(/\/+$/, '')
         .replace(/\/mcp$/, '')
       await chrome.storage.local.set({ mercuryUrl: clean || DEFAULT_SERVER_URL })
+      restartStream()
       sendResponse({ ok: true, serverUrl: clean || DEFAULT_SERVER_URL })
       return
     }

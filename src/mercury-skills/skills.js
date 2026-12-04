@@ -3,13 +3,13 @@ export const MERCURY_SKILLS = [
     id: 'full-codebase-context',
     title: 'Full Codebase Context',
     instruction:
-      'You have the complete workspace directory and source files below. Read them carefully before answering or editing.',
+      'You have the complete workspace directory and source files below. Read them carefully before editing.',
   },
   {
-    id: 'live-edit-protocol',
-    title: 'Live Edit Protocol',
+    id: 'surgical-edit-only',
+    title: 'Surgical Edits Only',
     instruction:
-      'To create or update any file live via Mercury, output a fenced code block whose first line is "// path: relative/file/path.ext" followed by the complete updated file content (or use the apply_edit MCP tool).',
+      'NEVER regenerate or rewrite an entire existing file. For any existing file, ALWAYS output ONLY a JSON patch block with targeted search/replace snippets: ```json\n{\n  "path": "relative/file/path.ext",\n  "edits": [\n    { "search": "exact existing lines", "replace": "updated lines" }\n  ]\n}\n``` Only use "// path: relative/file/path.ext" with full code when creating a brand-new file that does not exist yet.',
   },
   {
     id: 'cross-llm-continuity',
@@ -83,7 +83,7 @@ export function buildHandoffPrompt({
   }
 
   sections.push(
-    '\nMercury Instructions:\n' +
+    '\nMercury Rules:\n' +
       MERCURY_SKILLS.map((s) => `- ${s.title}: ${s.instruction}`).join('\n')
   )
 

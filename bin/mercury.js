@@ -849,6 +849,24 @@ function replaceWithFallback(content, search, replace) {
       return [...before, replace, ...after].join('\n')
     }
   }
+
+  const trimmedSearch = searchLines.map((l) => l.trim())
+  if (trimmedSearch.some((l) => l.length > 0)) {
+    for (let i = 0; i <= contentLines.length - trimmedSearch.length; i++) {
+      let allMatch = true
+      for (let j = 0; j < trimmedSearch.length; j++) {
+        if (contentLines[i + j].trim() !== trimmedSearch[j]) {
+          allMatch = false
+          break
+        }
+      }
+      if (allMatch) {
+        const before = contentLines.slice(0, i)
+        const after = contentLines.slice(i + trimmedSearch.length)
+        return [...before, replace, ...after].join('\n')
+      }
+    }
+  }
   return null
 }
 
@@ -1194,6 +1212,64 @@ async function startServer({ rootDir, port, reviewMode, noTunnel }) {
   await memory.load()
   const sessionClients = new Map()
   const undoStack = []
+  const sseClients = new Set()
+  const shouldIgnore = await createIgnoreFilter(rootDir)
+  let broadcastTimer = null
+
+  const pushLiveSnapshot = async () => {
+    if (sseClients.size === 0) return
+    try {
+      const [files, sharedContext] = await Promise.all([
+        listFiles(rootDir, '', 10000),
+        memory.getSnapshot(),
+      ])
+      const payload = `event: live\ndata: ${JSON.stringify({
+        workspace: rootDir,
+        files,
+        sharedContext,
+      })}\n\n`
+      for (const client of sseClients) {
+        try {
+          client.write(payload)
+        } catch {
+          sseClients.delete(client)
+        }
+      }
+    } catch {
+      void 0
+    }
+  }
+
+  const scheduleBroadcast = () => {
+    if (broadcastTimer) clearTimeout(broadcastTimer)
+    broadcastTimer = setTimeout(() => {
+      void pushLiveSnapshot()
+    }, 90)
+  }
+
+  let watcher = null
+  try {
+    watcher = fsSync.watch(rootDir, { recursive: true }, (_event, filename) => {
+      if (filename) {
+        const relPosix = String(filename).split(path.sep).join('/')
+        if (relPosix !== '.mercury' && shouldIgnore(relPosix, false)) return
+      }
+      invalidateFileCache(rootDir)
+      scheduleBroadcast()
+    })
+  } catch {
+    watcher = null
+  }
+
+  const keepaliveTimer = setInterval(() => {
+    for (const client of sseClients) {
+      try {
+        client.write(': ping\n\n')
+      } catch {
+        sseClients.delete(client)
+      }
+    }
+  }, 15000)
 
   const server = http.createServer(async (req, res) => {
     res.setHeader('Access-Control-Allow-Origin', '*')
@@ -1208,6 +1284,20 @@ async function startServer({ rootDir, port, reviewMode, noTunnel }) {
     }
 
     const url = new URL(req.url || '/', 'http://127.0.0.1')
+
+    if (url.pathname === '/events' && req.method === 'GET') {
+      res.writeHead(200, {
+        'Content-Type': 'text/event-stream',
+        'Cache-Control': 'no-cache, no-transform',
+        Connection: 'keep-alive',
+      })
+      sseClients.add(res)
+      req.on('close', () => {
+        sseClients.delete(res)
+      })
+      void pushLiveSnapshot()
+      return
+    }
 
     if (url.pathname === '/' && req.method === 'GET') {
       const snapshot = await memory.getSnapshot()
@@ -1228,7 +1318,7 @@ async function startServer({ rootDir, port, reviewMode, noTunnel }) {
 
     if (url.pathname === '/context' && req.method === 'GET') {
       const targetLlm = url.searchParams.get('llm') || 'llm'
-      const maxChars = Number(url.searchParams.get('maxChars') || 150000)
+      const maxChars = Number(url.searchParams.get('maxChars') || 180000)
       const ctx = await buildLiveContext(rootDir, memory, targetLlm, maxChars)
       res.writeHead(200, { 'Content-Type': 'application/json' })
       res.end(JSON.stringify(ctx))
@@ -1240,6 +1330,7 @@ async function startServer({ rootDir, port, reviewMode, noTunnel }) {
         const body = await readJson(req)
         const updated = await memory.update(body || {})
         log('ℹ', ANSI.cyan, `[${updated.activeLlm}] updated shared context`)
+        scheduleBroadcast()
         res.writeHead(200, { 'Content-Type': 'application/json' })
         res.end(JSON.stringify(updated))
       } catch (err) {
@@ -1256,6 +1347,7 @@ async function startServer({ rootDir, port, reviewMode, noTunnel }) {
         const undone = await undoLastEdit(rootDir, undoStack)
         if (undone.undone) {
           await memory.recordEdit({ path: undone.path, llm: actor, action: 'reverted' })
+          scheduleBroadcast()
         }
         res.writeHead(200, { 'Content-Type': 'application/json' })
         res.end(JSON.stringify(undone))
@@ -1284,6 +1376,7 @@ async function startServer({ rootDir, port, reviewMode, noTunnel }) {
           }
           outcomes.push({ path: spec.path, ...resEdit })
         }
+        scheduleBroadcast()
         res.writeHead(200, { 'Content-Type': 'application/json' })
         res.end(JSON.stringify({ count: outcomes.length, outcomes }))
       } catch (err) {
@@ -1311,6 +1404,9 @@ async function startServer({ rootDir, port, reviewMode, noTunnel }) {
         }
         const sessionClient = sessionClients.get(sid) || req.headers['x-mercury-llm'] || 'mcp-client'
         const reply = await handleJsonRpc(rootDir, reviewMode, memory, undoStack, sessionClient, body)
+        if (body?.method === 'tools/call') {
+          scheduleBroadcast()
+        }
         if (reply === null) {
           res.writeHead(202)
           res.end()
@@ -1336,6 +1432,16 @@ async function startServer({ rootDir, port, reviewMode, noTunnel }) {
 
   let tunnelProc = null
   const shutdown = () => {
+    clearInterval(keepaliveTimer)
+    if (broadcastTimer) clearTimeout(broadcastTimer)
+    if (watcher) watcher.close()
+    for (const client of sseClients) {
+      try {
+        client.end()
+      } catch {
+        void 0
+      }
+    }
     if (process.stdout.isTTY) {
       process.stdout.write(ANSI.disableMouse + ANSI.restoreAltScroll + ANSI.showCursor + ANSI.exitAltScreen + ANSI.reset)
     } else {
