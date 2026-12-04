@@ -185,9 +185,9 @@ function renderLogoHalfBlocks(cols, rows) {
   ]
   const palette = {
     ' ': [0, 0, 0],
-    '.': [249, 255, 252],
-    '#': [32, 44, 34],
-    D: [28, 40, 30],
+    '.': [0, 0, 0],
+    '#': [56, 82, 62],
+    D: [24, 34, 26],
     G: [144, 213, 140],
     P: [238, 134, 150],
     S: [176, 194, 212],
@@ -421,11 +421,11 @@ function renderHomeMenu(rootDir, selectedIdx, subview) {
 
   const options = initialized
     ? [
-        { label: 'Start Server', hint: 'local MCP & HTTP bridge (auto-apply)' },
-        { label: 'Start Server (--review)', hint: 'confirm [y/N] before edits' },
-        { label: 'Download Extension', hint: 'connect ChatGPT / Gemini / Claude web' },
-        { label: 'Exit', hint: 'quit mercury' },
-      ]
+      { label: 'Start Server', hint: 'local MCP & HTTP bridge (auto-apply)' },
+      { label: 'Start Server (--review)', hint: 'confirm [y/N] before edits' },
+      { label: 'Download Extension', hint: 'connect ChatGPT / Gemini / Claude web' },
+      { label: 'Exit', hint: 'quit mercury' },
+    ]
     : [{ label: 'Setup Mercury', hint: 'initialize .mercury in this directory' }]
 
   const neededRowsForOptions = options.length + 2
