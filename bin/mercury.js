@@ -49,7 +49,7 @@ function getTerminalSize() {
 function getLogoSize(termRows, termCols) {
   if (termRows <= 16 || termCols < 56) return { cols: 14, rows: 6 }
   if (termRows <= 24 || termCols < 88) return { cols: 18, rows: 8 }
-  return { cols: 22, rows: 10 }
+  return { cols: 24, rows: 11 }
 }
 
 let detectedInlineProto = null
@@ -217,103 +217,30 @@ function decodePngRgba(fileUrl) {
 function renderLogoHalfBlocks(cols, rows) {
   try {
     const img = decodePngRgba(LOGO_PATH)
-    const pxWidth = cols * 2
     const pxHeight = rows * 2
 
-    const sample = (gx, gy) => {
-      const x0 = Math.floor((gx / pxWidth) * img.width)
-      const x1 = Math.max(x0 + 1, Math.floor(((gx + 1) / pxWidth) * img.width))
-      const y0 = Math.floor((gy / pxHeight) * img.height)
-      const y1 = Math.max(y0 + 1, Math.floor(((gy + 1) / pxHeight) * img.height))
-
-      let rs = 0
-      let gs = 0
-      let bs = 0
-      let as = 0
-      let cnt = 0
-      let darkCnt = 0
-      let pinkCnt = 0
-
-      for (let y = y0; y < y1; y++) {
-        for (let x = x0; x < x1; x++) {
-          const i = (y * img.width + x) * 4
-          const a = img.data[i + 3] / 255
-          const r = img.data[i] * a
-          const g = img.data[i + 1] * a
-          const b = img.data[i + 2] * a
-          rs += r
-          gs += g
-          bs += b
-          as += a
-          cnt++
-          if (a > 0.5 && r < 70 && g < 80 && b < 70) darkCnt++
-          if (a > 0.5 && r > 190 && g < 165) pinkCnt++
-        }
-      }
-
-      if (cnt === 0 || as / cnt < 0.25) return [0, 0, 0]
-      if (pinkCnt >= cnt * 0.14) return [238, 134, 150]
-      if (darkCnt >= cnt * 0.4) return [32, 44, 34]
-
-      return [Math.round(rs / cnt), Math.round(gs / cnt), Math.round(bs / cnt)]
+    const sampleNearest = (px, py) => {
+      const sx = Math.min(img.width - 1, Math.floor(((px + 0.5) / cols) * img.width))
+      const sy = Math.min(img.height - 1, Math.floor(((py + 0.5) / pxHeight) * img.height))
+      const i = (sy * img.width + sx) * 4
+      const a = img.data[i + 3] / 255
+      if (a < 0.25) return [0, 0, 0]
+      return [
+        Math.round(img.data[i] * a),
+        Math.round(img.data[i + 1] * a),
+        Math.round(img.data[i + 2] * a),
+      ]
     }
-
-    const quads = [' ', '▘', '▝', '▀', '▖', '▌', '▞', '▛', '▗', '▚', '▐', '▜', '▄', '▙', '▟', '█']
-    const dist2 = (a, b) => (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + (a[2] - b[2]) ** 2
 
     const lines = []
     for (let row = 0; row < rows; row++) {
       let line = ''
+      const topY = row * 2
+      const botY = row * 2 + 1
       for (let col = 0; col < cols; col++) {
-        const p = [
-          sample(col * 2, row * 2),
-          sample(col * 2 + 1, row * 2),
-          sample(col * 2, row * 2 + 1),
-          sample(col * 2 + 1, row * 2 + 1),
-        ]
-
-        let bestD = -1
-        let seedA = p[0]
-        let seedB = p[0]
-        for (let i = 0; i < 4; i++) {
-          for (let j = i + 1; j < 4; j++) {
-            const d = dist2(p[i], p[j])
-            if (d > bestD) {
-              bestD = d
-              seedA = p[i]
-              seedB = p[j]
-            }
-          }
-        }
-
-        const groupA = []
-        const groupB = []
-        let mask = 0
-        for (let i = 0; i < 4; i++) {
-          if (dist2(p[i], seedB) < dist2(p[i], seedA)) {
-            mask |= 1 << i
-            groupB.push(p[i])
-          } else {
-            groupA.push(p[i])
-          }
-        }
-
-        const avg = (list, fallback) => {
-          if (list.length === 0) return fallback
-          let r = 0
-          let g = 0
-          let b = 0
-          for (const px of list) {
-            r += px[0]
-            g += px[1]
-            b += px[2]
-          }
-          return [Math.round(r / list.length), Math.round(g / list.length), Math.round(b / list.length)]
-        }
-
-        const bg = avg(groupA, seedA)
-        const fg = avg(groupB, seedB)
-        line += `\x1b[38;2;${fg[0]};${fg[1]};${fg[2]}m\x1b[48;2;${bg[0]};${bg[1]};${bg[2]}m${quads[mask]}`
+        const [tr, tg, tb] = sampleNearest(col, topY)
+        const [br, bgc, bb] = sampleNearest(col, botY)
+        line += `\x1b[48;2;${tr};${tg};${tb}m\x1b[38;2;${br};${bgc};${bb}m▄`
       }
       lines.push(`${line}${ANSI.reset}${ANSI.bgBlack}`)
     }
@@ -499,11 +426,11 @@ function renderHomeMenu(rootDir, selectedIdx, subview) {
 
   const options = initialized
     ? [
-        { label: 'Start Server', hint: 'local MCP & HTTP bridge (auto-apply)' },
-        { label: 'Start Server (--review)', hint: 'confirm [y/N] before edits' },
-        { label: 'Download Extension', hint: 'connect ChatGPT / Gemini / Claude web' },
-        { label: 'Exit', hint: 'quit mercury' },
-      ]
+      { label: 'Start Server', hint: 'local MCP & HTTP bridge (auto-apply)' },
+      { label: 'Start Server (--review)', hint: 'confirm [y/N] before edits' },
+      { label: 'Download Extension', hint: 'connect ChatGPT / Gemini / Claude web' },
+      { label: 'Exit', hint: 'quit mercury' },
+    ]
     : [{ label: 'Setup Mercury', hint: 'initialize .mercury in this directory' }]
 
   const cardWidth = Math.max(28, Math.min(72, textWidth))
@@ -511,7 +438,7 @@ function renderHomeMenu(rootDir, selectedIdx, subview) {
   if (!initialized && row + 3 <= termRows - neededRowsForOptions) {
     const innerWidth = cardWidth - 6
     const rawLines = wrapText(
-      'Connect your codebase to ChatGPT or any LLM with zero auth & live colored diffs streaming straight to your terminal.',
+      'Connect your codebase to ChatGPT or any Chatbot like Claude Grok with zero auth & live colored diffs streaming straight to your terminal.',
       innerWidth
     )
     const maxBodyLines = Math.max(1, termRows - row - neededRowsForOptions - 2)
