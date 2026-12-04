@@ -14,7 +14,7 @@ import {
   buildHandoffPrompt,
   parseLlmResponseEdits,
   createIgnoreFilter,
-  selectRelevantFiles,
+  readEntireDirectory,
 } from '../src/mercury-skills/index.js'
 
 const ANSI = {
@@ -981,30 +981,27 @@ const TOOL_DEFINITIONS = [
   },
 ]
 
-async function buildLiveContext(rootDir, memory, targetLlm, task = '', maxChars = 24000) {
-  const files = await listFiles(rootDir, '', 3000)
+async function buildLiveContext(rootDir, memory, targetLlm, maxChars = 150000) {
+  const files = await listFiles(rootDir, '', 5000)
   const profile = await buildProjectProfile(rootDir, files)
   const memorySnapshot = await memory.getSnapshot()
-  const relevantFiles = await selectRelevantFiles({
+  const allFilesContent = await readEntireDirectory({
     rootDir,
     files,
-    task,
     memorySnapshot,
-    maxFiles: 8,
-    maxChars: Math.min(48000, Math.max(4000, Number(maxChars) || 24000)),
+    maxTotalChars: Math.min(300000, Math.max(8000, Number(maxChars) || 150000)),
   })
   return {
     profile,
     files,
     memory: memorySnapshot,
-    relevantFiles,
+    allFilesContent,
     prompt: buildHandoffPrompt({
       profile,
       files,
       memorySnapshot,
       targetLlm,
-      task,
-      relevantFiles,
+      allFilesContent,
     }),
   }
 }
@@ -1069,8 +1066,8 @@ async function handleJsonRpc(rootDir, reviewMode, memory, undoStack, llmLabel, m
         }
         text = res.message
       } else if (name === 'get_shared_context') {
-        log('⚡', ANSI.magenta, `${tag}get_shared_context${args.task ? ` (${args.task})` : ''}`)
-        const ctx = await buildLiveContext(rootDir, memory, actor, args.task || '', args.maxChars)
+        log('⚡', ANSI.magenta, `${tag}get_shared_context`)
+        const ctx = await buildLiveContext(rootDir, memory, actor, args.maxChars)
         text = ctx.prompt
       } else if (name === 'save_shared_context') {
         log('⚡', ANSI.magenta, `${tag}save_shared_context`)
@@ -1186,9 +1183,8 @@ async function startServer({ rootDir, port, reviewMode, noTunnel }) {
 
     if (url.pathname === '/context' && req.method === 'GET') {
       const targetLlm = url.searchParams.get('llm') || 'llm'
-      const task = url.searchParams.get('task') || ''
-      const maxChars = Number(url.searchParams.get('maxChars') || 24000)
-      const ctx = await buildLiveContext(rootDir, memory, targetLlm, task, maxChars)
+      const maxChars = Number(url.searchParams.get('maxChars') || 150000)
+      const ctx = await buildLiveContext(rootDir, memory, targetLlm, maxChars)
       res.writeHead(200, { 'Content-Type': 'application/json' })
       res.end(JSON.stringify(ctx))
       return

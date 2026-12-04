@@ -1,23 +1,21 @@
-import { summarizeDirectoryTree } from './context.js'
-
 export const MERCURY_SKILLS = [
   {
-    id: 'codebase-awareness',
-    title: 'Codebase Awareness',
+    id: 'full-codebase-context',
+    title: 'Full Codebase Context',
     instruction:
-      'Inspect the shared workspace tree, directory summary, and relevant file slices before proposing edits. Respect .gitignore and never expose or modify .git or .env* files.',
+      'You have the complete workspace directory and source files below. Read them carefully before answering or editing.',
   },
   {
     id: 'live-edit-protocol',
     title: 'Live Edit Protocol',
     instruction:
-      'When using MCP tools, call apply_edit directly (prefer targeted search/replace edits for large files). When replying in web chat (ChatGPT, Claude, Gemini, Grok, DeepSeek), output either a JSON block { "path", "edits": [{ "search", "replace" }] } for surgical patches on large files or a fenced code block starting with "// path: relative/file/path.ext" with the COMPLETE file content.',
+      'To create or update any file live via Mercury, output a fenced code block whose first line is "// path: relative/file/path.ext" followed by the complete updated file content (or use the apply_edit MCP tool).',
   },
   {
     id: 'cross-llm-continuity',
     title: 'Cross-LLM Continuity',
     instruction:
-      'Always honor the shared goal, prior decisions, and recent edits listed below—even if they were created by a different LLM—so the user can switch models seamlessly without repeating context.',
+      'Preserve and build upon the shared goal, decisions, and recent edits made by any prior LLM listed below.',
   },
 ]
 
@@ -26,21 +24,16 @@ export function buildHandoffPrompt({
   files,
   memorySnapshot,
   targetLlm = 'llm',
-  task = '',
-  relevantFiles = [],
+  allFilesContent = [],
 }) {
   const sections = []
 
   sections.push(
-    `[MERCURY LIVE WORKSPACE CONTEXT · target: ${targetLlm}]`,
+    `[MERCURY LIVE CODEBASE · target: ${targetLlm}]`,
     `Project: ${profile.projectName}`,
     `Stack: ${profile.stack.length > 0 ? profile.stack.join(', ') : 'General'}`,
-    `Files (${profile.totalFiles}): ${profile.entrypoints.length > 0 ? `entrypoints -> ${profile.entrypoints.join(', ')}` : 'see tree'}`
+    `Total Files: ${files.length}`
   )
-
-  if (task) {
-    sections.push(`\nCurrent Task:\n- ${task}`)
-  }
 
   if (memorySnapshot.goal) {
     sections.push(`\nShared Goal:\n- ${memorySnapshot.goal}`)
@@ -48,9 +41,9 @@ export function buildHandoffPrompt({
 
   if (memorySnapshot.decisions.length > 0) {
     sections.push(
-      '\nShared Decisions & Notes:\n' +
+      '\nShared Decisions:\n' +
         memorySnapshot.decisions
-          .slice(0, 8)
+          .slice(0, 10)
           .map((d) => `- [${d.llm}] ${d.text}`)
           .join('\n')
     )
@@ -60,40 +53,27 @@ export function buildHandoffPrompt({
     sections.push(
       '\nRecent Live Edits (Who Changed What):\n' +
         memorySnapshot.recentEdits
-          .slice(0, 10)
+          .slice(0, 12)
           .map((e) => `- [${e.llm}] ${e.action} ${e.path}`)
           .join('\n')
     )
   }
 
-  if (memorySnapshot.recentFiles.length > 0) {
-    sections.push(
-      '\nRecently Inspected Files:\n' +
-        memorySnapshot.recentFiles
-          .slice(0, 10)
-          .map((f) => `- [${f.llm}] ${f.path}`)
-          .join('\n')
-    )
-  }
-
   sections.push(
-    '\nWorkspace Map:\n```\n' + summarizeDirectoryTree(files) + '\n```'
+    '\nEntire Directory Tree:\n```\n' + (files.length > 0 ? files.join('\n') : '(empty directory)') + '\n```'
   )
 
-  if (relevantFiles.length > 0) {
+  if (allFilesContent.length > 0) {
     sections.push(
-      '\nRelevant Code Context:\n' +
-        relevantFiles
-          .map(
-            (f) =>
-              `--- ${f.path} (${f.totalLines} lines) ---\n\`\`\`\n${f.content}\n\`\`\``
-          )
+      '\nEntire Project Source Code:\n' +
+        allFilesContent
+          .map((f) => `\`\`\`\n// path: ${f.path}\n${f.content}\n\`\`\``)
           .join('\n\n')
     )
   }
 
   sections.push(
-    '\nMercury Skills:\n' +
+    '\nMercury Instructions:\n' +
       MERCURY_SKILLS.map((s) => `- ${s.title}: ${s.instruction}`).join('\n')
   )
 

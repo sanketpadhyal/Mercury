@@ -41,8 +41,8 @@ export const MERCURY_CONFIG = {
     },
     {
       name: 'get_shared_context',
-      sig: '(llm?, task?, maxChars?)',
-      desc: 'Returns project profile, smart relevant file slices, shared goal, decisions, and edits across all LLMs.',
+      sig: '(llm?, maxChars?)',
+      desc: 'Returns the entire directory tree, all project code, and shared cross-LLM context.',
     },
     {
       name: 'save_shared_context',

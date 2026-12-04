@@ -225,20 +225,13 @@
           <div class="mercury-bot-strip" id="mercuryBotStrip"></div>
         </div>
         <div class="mercury-row">
-          <input type="text" class="mercury-input" id="mercuryTaskInput" placeholder="Task focus for smart context (optional)..." />
-        </div>
-        <div class="mercury-row">
-          <input type="text" class="mercury-input" id="mercuryNoteInput" placeholder="Pin shared goal / note for all LLMs..." />
-          <button type="button" class="mercury-btn" id="mercurySaveNoteBtn">Save</button>
-        </div>
-        <div class="mercury-row">
           <input type="text" class="mercury-input" id="mercuryFilterInput" placeholder="Filter files..." />
-          <button type="button" class="mercury-btn" id="mercuryRefreshBtn">Sync</button>
         </div>
-        <button type="button" class="mercury-btn mercury-btn-primary" id="mercuryInjectContextBtn">Inject Smart Context (${activeLlm})</button>
+        <button type="button" class="mercury-btn mercury-btn-primary" id="mercuryInjectContextBtn">⚡ Share Entire Codebase (${activeLlm})</button>
         <div class="mercury-row">
+          <button type="button" class="mercury-btn" id="mercuryRefreshBtn" style="flex:1">↻ Sync</button>
           <button type="button" class="mercury-btn" id="mercuryApplyAllBtn" style="flex:1">⚡ Apply All</button>
-          <button type="button" class="mercury-btn" id="mercuryUndoBtn" style="flex:1">↩ Undo Last</button>
+          <button type="button" class="mercury-btn" id="mercuryUndoBtn" style="flex:1">↩ Undo</button>
         </div>
         <div class="mercury-file-list" id="mercuryFileList"></div>
         <div class="mercury-history" id="mercuryHistory"></div>
@@ -259,9 +252,6 @@
   const closeBtn = document.getElementById('mercuryCloseBtn')
   const statusLine = document.getElementById('mercuryStatusLine')
   const botStrip = document.getElementById('mercuryBotStrip')
-  const taskInput = document.getElementById('mercuryTaskInput')
-  const noteInput = document.getElementById('mercuryNoteInput')
-  const saveNoteBtn = document.getElementById('mercurySaveNoteBtn')
   const filterInput = document.getElementById('mercuryFilterInput')
   const refreshBtn = document.getElementById('mercuryRefreshBtn')
   const injectContextBtn = document.getElementById('mercuryInjectContextBtn')
@@ -396,44 +386,22 @@
     setLog(autoApply ? 'Auto-apply enabled (waits for stream end)' : 'Manual apply mode')
   })
 
-  saveNoteBtn.addEventListener('click', async () => {
-    const text = noteInput.value.trim()
-    if (!text) return
-    const res = await sendBg({
-      type: 'MERCURY_TOOL',
-      name: 'save_shared_context',
-      args: { decision: text },
-    })
-    if (res?.ok) {
-      noteInput.value = ''
-      setLog(`Saved shared note (${activeLlm})`)
-      void syncWorkspace()
-    } else {
-      setLog(`Error: ${res?.error || 'failed'}`)
-    }
-  })
-
   injectContextBtn.addEventListener('click', async () => {
-    const composer = findComposer()
-    const composerDraft = composer
-      ? (composer.value !== undefined ? composer.value : composer.innerText || '').trim()
-      : ''
-    const task = (taskInput.value || composerDraft || '').trim().slice(0, 300)
-    setLog('Packing smart workspace context...')
+    setLog('Sharing entire directory & context...')
     const res = await sendBg({
       type: 'MERCURY_TOOL',
       name: 'get_shared_context',
-      args: { task, maxChars: 24000 },
+      args: { maxChars: 150000 },
     })
     if (!res?.ok) {
       setLog(`Error: ${res?.error || 'failed'}`)
       return
     }
     if (insertIntoComposer(res.text)) {
-      setLog(`Injected smart context into ${activeLlm}`)
+      setLog(`Shared entire codebase (${allFiles.length} files) into ${activeLlm}`)
     } else {
       await navigator.clipboard.writeText(res.text).catch(() => void 0)
-      setLog('Copied smart context to clipboard')
+      setLog(`Copied entire codebase (${allFiles.length} files)`)
     }
   })
 
