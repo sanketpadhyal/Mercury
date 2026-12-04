@@ -14,11 +14,13 @@ const ANSI = {
   reset: '\x1b[0m',
   bold: '\x1b[1m',
   dim: '\x1b[2m',
+  italic: '\x1b[3m',
   red: '\x1b[31m',
   green: '\x1b[38;2;126;231;135m',
   yellow: '\x1b[33m',
   cyan: '\x1b[38;2;121;192;255m',
   magenta: '\x1b[38;2;210;168;255m',
+  silver: '\x1b[38;2;166;178;192m',
   white: '\x1b[38;2;230;237;243m',
   bgBlack: '\x1b[48;2;0;0;0m',
   clearAll: '\x1b[3J\x1b[2J\x1b[H',
@@ -498,7 +500,7 @@ function renderHomeMenu(rootDir, selectedIdx, subview) {
 
   const aboutText =
     'Mercury is an open-source CLI that connects your local codebase to ChatGPT or any LLM with real-time context and live colored diffs in your terminal.'
-  const aboutLines = wrapText(aboutText, textWidth)
+  const aboutLines = wrapText(aboutText, Math.max(20, textWidth - 2))
   const options = initialized
     ? [
         { label: 'Start Server', hint: 'local MCP & HTTP bridge (auto-apply)' },
@@ -512,11 +514,11 @@ function renderHomeMenu(rootDir, selectedIdx, subview) {
   const maxAboutLines = Math.max(1, termRows - row - neededRowsForOptions)
 
   if (row <= termRows - neededRowsForOptions) {
-    buf += `\x1b[${row};3H${ANSI.bgBlack}${ANSI.cyan}${ANSI.bold}ABOUT US${ANSI.reset}${ANSI.bgBlack}`
+    buf += `\x1b[${row};3H${ANSI.bgBlack}${ANSI.cyan}${ANSI.italic}a b o u t${ANSI.reset}${ANSI.bgBlack}`
     row++
     for (const line of aboutLines.slice(0, maxAboutLines)) {
       if (row > termRows - neededRowsForOptions) break
-      buf += `\x1b[${row};3H${ANSI.bgBlack}${ANSI.white}${line}${ANSI.reset}`
+      buf += `\x1b[${row};3H${ANSI.bgBlack}${ANSI.green}▎ ${ANSI.silver}${ANSI.italic}${line}${ANSI.reset}`
       row++
     }
     if (!compact && row <= termRows - neededRowsForOptions) {
