@@ -5,6 +5,9 @@ const serverUrlInput = document.getElementById('serverUrl')
 const saveBtn = document.getElementById('saveBtn')
 const refreshBtn = document.getElementById('refreshBtn')
 const togglePanelBtn = document.getElementById('togglePanelBtn')
+const botGrid = document.getElementById('botGrid')
+
+const BOTS = globalThis.MERCURY_BOTS || []
 
 function sendMessage(msg) {
   return new Promise((resolve) => {
@@ -12,22 +15,64 @@ function sendMessage(msg) {
   })
 }
 
+async function openChatbot(bot) {
+  const tabs = await chrome.tabs.query({})
+  const existing = tabs.find((t) => t.url && bot.match.some((m) => t.url.includes(m)))
+  if (existing?.id) {
+    await chrome.tabs.update(existing.id, { active: true })
+    if (existing.windowId) {
+      await chrome.windows.update(existing.windowId, { focused: true })
+    }
+  } else {
+    await chrome.tabs.create({ url: bot.url })
+  }
+  window.close()
+}
+
+async function renderBots() {
+  const [activeTab] = await chrome.tabs.query({ active: true, currentWindow: true })
+  const activeUrl = activeTab?.url || ''
+  botGrid.innerHTML = ''
+  for (const bot of BOTS) {
+    const tile = document.createElement('button')
+    tile.type = 'button'
+    const isCurrent = bot.match.some((m) => activeUrl.includes(m))
+    tile.className = `bot-tile${isCurrent ? ' active' : ''}`
+    tile.title = `Open ${bot.name}`
+
+    const icon = document.createElement('span')
+    icon.className = 'bot-icon'
+    icon.style.color = bot.tint
+    icon.innerHTML = bot.svg
+
+    const label = document.createElement('span')
+    label.className = 'bot-name'
+    label.textContent = bot.name
+
+    tile.appendChild(icon)
+    tile.appendChild(label)
+    tile.addEventListener('click', () => void openChatbot(bot))
+    botGrid.appendChild(tile)
+  }
+}
+
 async function refreshStatus() {
   statusDot.className = 'dot'
-  statusText.textContent = 'Checking server...'
+  statusText.textContent = 'Checking'
   const res = await sendMessage({ type: 'MERCURY_HEALTH' })
   if (res?.ok && res.data?.status === 'running') {
     statusDot.className = 'dot online'
-    statusText.textContent = `Connected (v${res.data.version || '0.1.0'})`
+    statusText.textContent = `Live · v${res.data.version || '0.1.0'}`
     workspaceText.textContent = res.data.workspace || 'Active workspace'
   } else {
     statusDot.className = 'dot offline'
-    statusText.textContent = 'Server offline — run mercury'
-    workspaceText.textContent = res?.error || 'Could not reach local MCP'
+    statusText.textContent = 'Offline'
+    workspaceText.textContent = res?.error || 'Run mercury in your project terminal'
   }
 }
 
 async function init() {
+  await renderBots()
   const cfg = await sendMessage({ type: 'MERCURY_GET_CONFIG' })
   if (cfg?.ok) {
     serverUrlInput.value = cfg.serverUrl

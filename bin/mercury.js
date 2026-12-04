@@ -40,7 +40,7 @@ const ANSI = {
   showCursor: '\x1b[?25h',
 }
 
-const DEFAULT_IGNORES = new Set(['.git', 'node_modules', 'dist', 'build', '.next', '.DS_Store'])
+const DEFAULT_IGNORES = new Set(['.git', '.mercury', 'node_modules', 'dist', 'build', '.next', '.DS_Store'])
 const BLOCKED_FILES = [/^\.git(\/|$)/, /^\.env($|\.)/i]
 const LOGO_PATH = new URL('../src/assets/logo.png', import.meta.url)
 

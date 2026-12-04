@@ -2,10 +2,11 @@
   "manifest_version": 3,
   "name": "Mercury — Live Codebase Bridge",
   "version": "0.1.0",
-  "description": "Connect ChatGPT, Claude, Gemini, and Grok to your local Mercury MCP codebase server.",
+  "description": "Connect ChatGPT, Claude, Gemini, Grok, and DeepSeek to your local Mercury MCP codebase server.",
   "permissions": [
     "storage",
-    "activeTab"
+    "activeTab",
+    "tabs"
   ],
   "host_permissions": [
     "http://127.0.0.1/*",
@@ -15,6 +16,16 @@
   "icons": {
     "128": "icon.png"
   },
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "icon.png"
+      ],
+      "matches": [
+        "<all_urls>"
+      ]
+    }
+  ],
   "action": {
     "default_popup": "popup.html",
     "default_icon": {
@@ -33,9 +44,11 @@
         "https://claude.ai/*",
         "https://gemini.google.com/*",
         "https://grok.com/*",
-        "https://x.com/i/grok*"
+        "https://x.com/i/grok*",
+        "https://chat.deepseek.com/*"
       ],
       "js": [
+        "bots.js",
         "content.js"
       ],
       "css": [

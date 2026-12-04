@@ -3,40 +3,49 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Mercury Bridge</title>
+    <title>Mercury</title>
     <link rel="stylesheet" href="popup.css" />
   </head>
   <body>
     <main class="popup">
       <header class="header">
-        <img src="icon.png" alt="Mercury" class="logo" />
-        <div>
-          <h1>mercury<span>_</span></h1>
-          <p class="subtitle">live codebase bridge</p>
+        <div class="brand">
+          <img src="icon.png" alt="Mercury" class="logo" />
+          <div>
+            <h1>Mercury</h1>
+            <p class="subtitle">Live Codebase Bridge</p>
+          </div>
+        </div>
+        <div class="status-pill" id="statusPill">
+          <span class="dot" id="statusDot"></span>
+          <span id="statusText">Checking</span>
         </div>
       </header>
 
-      <section class="status-card">
-        <div class="status-row">
-          <span class="dot" id="statusDot"></span>
-          <span id="statusText">Checking server...</span>
-        </div>
+      <section class="card workspace-card">
+        <span class="card-label">Workspace</span>
         <div class="workspace-path" id="workspaceText">-</div>
       </section>
 
-      <section class="field">
-        <label for="serverUrl">Mercury URL</label>
+      <section class="card">
+        <span class="card-label">Launch Chatbot</span>
+        <div class="bot-grid" id="botGrid"></div>
+      </section>
+
+      <section class="card">
+        <label class="card-label" for="serverUrl">Local Server</label>
         <div class="input-row">
           <input id="serverUrl" type="text" placeholder="http://127.0.0.1:3333" />
-          <button id="saveBtn" type="button">Save</button>
+          <button id="saveBtn" type="button" class="apple-btn apple-btn-soft">Save</button>
         </div>
       </section>
 
       <div class="actions">
-        <button id="refreshBtn" type="button" class="btn-secondary">Test Connection</button>
-        <button id="togglePanelBtn" type="button" class="btn-primary">Toggle Chat Drawer</button>
+        <button id="refreshBtn" type="button" class="apple-btn apple-btn-soft">Test Server</button>
+        <button id="togglePanelBtn" type="button" class="apple-btn apple-btn-primary">Open Bridge</button>
       </div>
     </main>
+    <script src="bots.js"></script>
     <script src="popup.js" type="module"></script>
   </body>
 </html>
