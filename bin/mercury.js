@@ -33,8 +33,8 @@ const ANSI = {
 const DEFAULT_IGNORES = new Set(['.git', 'node_modules', 'dist', 'build', '.next', '.DS_Store'])
 const BLOCKED_FILES = [/^\.git(\/|$)/, /^\.env($|\.)/i]
 const LOGO_PATH = new URL('../src/assets/logo.png', import.meta.url)
-const LOGO_COLS = 28
-const LOGO_ROWS = 13
+const LOGO_COLS = 18
+const LOGO_ROWS = 8
 
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms))
@@ -174,42 +174,27 @@ function renderLogoHalfBlocks(cols = LOGO_COLS, rows = LOGO_ROWS) {
     const cropH = Math.max(1, Math.min(sh - cropY, maxY - minY + 3))
     const pxHeight = rows * 2
 
-    const sampleBox = (gx, gy) => {
+    const sampleCrisp = (gx, gy) => {
       const x0 = Math.floor(cropX + (gx / cols) * cropW)
       const x1 = Math.max(x0 + 1, Math.floor(cropX + ((gx + 1) / cols) * cropW))
       const y0 = Math.floor(cropY + (gy / pxHeight) * cropH)
       const y1 = Math.max(y0 + 1, Math.floor(cropY + ((gy + 1) / pxHeight) * cropH))
 
-      let rSum = 0
-      let gSum = 0
-      let bSum = 0
-      let count = 0
+      const cx = Math.min(sw - 1, Math.floor((x0 + x1) / 2))
+      const cy = Math.min(sh - 1, Math.floor((y0 + y1) / 2))
+      const pIdx = cy * sw + cx
+      if (bg[pIdx]) return [0, 0, 0]
 
-      for (let y = y0; y < Math.min(sh, y1); y++) {
-        for (let x = x0; x < Math.min(sw, x1); x++) {
-          const pIdx = y * sw + x
-          if (bg[pIdx]) {
-            count++
-            continue
-          }
-          const di = pIdx * 3
-          let r = grid[di]
-          let g = grid[di + 1]
-          let b = grid[di + 2]
-          if (r < 55 && g < 68 && b < 55) {
-            r = 58
-            g = 80
-            b = 64
-          }
-          rSum += r
-          gSum += g
-          bSum += b
-          count++
-        }
+      const di = pIdx * 3
+      let r = grid[di]
+      let g = grid[di + 1]
+      let b = grid[di + 2]
+      if (r < 55 && g < 68 && b < 55) {
+        r = 58
+        g = 80
+        b = 64
       }
-
-      if (count === 0) return [0, 0, 0]
-      return [Math.round(rSum / count), Math.round(gSum / count), Math.round(bSum / count)]
+      return [r, g, b]
     }
 
     const lines = []
@@ -218,8 +203,8 @@ function renderLogoHalfBlocks(cols = LOGO_COLS, rows = LOGO_ROWS) {
       const topY = row * 2
       const botY = row * 2 + 1
       for (let col = 0; col < cols; col++) {
-        const [tr, tg, tb] = sampleBox(col, topY)
-        const [br, bgc, bb] = sampleBox(col, botY)
+        const [tr, tg, tb] = sampleCrisp(col, topY)
+        const [br, bgc, bb] = sampleCrisp(col, botY)
         line += `\x1b[38;2;${tr};${tg};${tb}m\x1b[48;2;${br};${bgc};${bb}m▀`
       }
       lines.push(`${line}${ANSI.reset}${ANSI.bgBlack}`)
@@ -319,11 +304,11 @@ function renderHomeMenu(logoLines, selectedIdx, subview) {
     buf += `\x1b[${2 + i};3H${ANSI.bgBlack}${logoLines[i]}`
   }
 
-  const infoCol = 3 + LOGO_COLS + 4
+  const infoCol = 3 + LOGO_COLS + 3
   buf += `\x1b[4;${infoCol}H${ANSI.bgBlack}${ANSI.bold}${ANSI.white}mercury${ANSI.green}_${ANSI.reset}${ANSI.bgBlack} ${ANSI.dim}v${MERCURY_CONFIG.version}${ANSI.reset}`
   buf += `\x1b[6;${infoCol}H${ANSI.bgBlack}${ANSI.dim}Use ↑/↓ + Enter or press 1–4${ANSI.reset}`
 
-  let row = 2 + logoLines.length + 2
+  let row = 2 + logoLines.length + 1
   buf += `\x1b[${row};3H${ANSI.bgBlack}${ANSI.cyan}${ANSI.bold}ABOUT US${ANSI.reset}${ANSI.bgBlack}`
   row++
   buf += `\x1b[${row};3H${ANSI.bgBlack}${ANSI.white}Mercury is an open-source CLI that connects your local codebase to ChatGPT${ANSI.reset}`
@@ -443,23 +428,21 @@ function renderServerHeader(logoLines, { rootDir, localUrl, reviewMode, publicUr
     buf += `\x1b[${2 + i};3H${ANSI.bgBlack}${logoLines[i]}`
   }
 
-  const infoCol = 3 + LOGO_COLS + 4
+  const infoCol = 3 + LOGO_COLS + 3
   const infoLines = [
     `${ANSI.bold}${ANSI.white}mercury${ANSI.green}_${ANSI.reset}${ANSI.bgBlack} ${ANSI.dim}v${MERCURY_CONFIG.version}${ANSI.reset}`,
-    '',
     `${ANSI.dim}workspace:${ANSI.reset}${ANSI.bgBlack} ${ANSI.white}${rootDir}${ANSI.reset}`,
     `${ANSI.dim}mode:${ANSI.reset}${ANSI.bgBlack}      ${reviewMode ? `${ANSI.yellow}review [y/N]${ANSI.reset}` : `${ANSI.green}auto-apply${ANSI.reset}`}`,
     `${ANSI.dim}local mcp:${ANSI.reset}${ANSI.bgBlack} ${ANSI.cyan}${localUrl}${ANSI.reset}`,
     publicUrl ? `${ANSI.dim}live link:${ANSI.reset}${ANSI.bgBlack} ${ANSI.green}${ANSI.bold}${publicUrl}${ANSI.reset}` : '',
-    '',
     `${ANSI.dim}Waiting for LLM activity... (Ctrl+C to stop)${ANSI.reset}`,
-  ].filter((line, idx) => idx !== 5 || Boolean(line))
+  ].filter((line, idx) => idx !== 4 || Boolean(line))
 
   for (let i = 0; i < infoLines.length; i++) {
-    buf += `\x1b[${3 + i};${infoCol}H${ANSI.bgBlack}${infoLines[i]}\x1b[K`
+    buf += `\x1b[${2 + i};${infoCol}H${ANSI.bgBlack}${infoLines[i]}\x1b[K`
   }
 
-  buf += `\x1b[${2 + logoLines.length + 2};1H${ANSI.bgBlack}${ANSI.syncEnd}`
+  buf += `\x1b[${2 + logoLines.length + 1};1H${ANSI.bgBlack}${ANSI.syncEnd}`
   process.stdout.write(buf)
 }
 
