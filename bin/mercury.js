@@ -46,9 +46,42 @@ function getTerminalSize() {
 }
 
 function getLogoSize(termRows, termCols) {
-  if (termRows <= 16 || termCols < 56) return { cols: 12, rows: 5 }
-  if (termRows <= 24 || termCols < 88) return { cols: 14, rows: 6 }
-  return { cols: 18, rows: 8 }
+  if (termRows <= 16 || termCols < 56) return { cols: 14, rows: 6 }
+  if (termRows <= 24 || termCols < 88) return { cols: 18, rows: 8 }
+  return { cols: 22, rows: 10 }
+}
+
+function supportsInlineImage() {
+  if (process.argv.includes('--image')) return 'iterm2'
+  const tp = process.env.TERM_PROGRAM || ''
+  if (process.env.KITTY_WINDOW_ID || process.env.TERM === 'xterm-kitty' || tp === 'ghostty') {
+    return 'kitty'
+  }
+  if (tp === 'iTerm.app' || tp === 'WezTerm' || tp === 'WarpTerminal') {
+    return 'iterm2'
+  }
+  return null
+}
+
+function getInlineLogoSequence(cols, rows, proto) {
+  try {
+    const b64 = fsSync.readFileSync(LOGO_PATH).toString('base64')
+    if (proto === 'kitty') {
+      const chunkSize = 4096
+      let out = ''
+      for (let i = 0; i < b64.length; i += chunkSize) {
+        const chunk = b64.slice(i, i + chunkSize)
+        const more = i + chunkSize < b64.length ? 1 : 0
+        out += i === 0
+          ? `\x1b_Ga=T,f=100,c=${cols},r=${rows},q=2,m=${more};${chunk}\x1b\\`
+          : `\x1b_Gm=${more};${chunk}\x1b\\`
+      }
+      return out
+    }
+    return `\x1b]1337;File=inline=1;width=${cols};height=${rows};preserveAspectRatio=1:${b64}\x07`
+  } catch {
+    return ''
+  }
 }
 
 function wrapText(text, maxWidth) {
@@ -172,8 +205,8 @@ function renderLogoHalfBlocks(cols, rows) {
       }
 
       if (cnt === 0 || as / cnt < 0.25) return [0, 0, 0]
-      if (pinkCnt >= cnt * 0.12) return [238, 134, 150]
-      if (darkCnt >= cnt * 0.34) return [32, 44, 34]
+      if (pinkCnt >= cnt * 0.14) return [238, 134, 150]
+      if (darkCnt >= cnt * 0.40) return [32, 44, 34]
 
       return [Math.round(rs / cnt), Math.round(gs / cnt), Math.round(bs / cnt)]
     }
@@ -299,9 +332,15 @@ function renderHomeMenu(rootDir, selectedIdx, subview) {
 
   const compact = termRows <= 20
   const startRow = compact ? 1 : 2
-  for (let i = 0; i < logoLines.length; i++) {
-    if (startRow + i <= termRows) {
-      buf += `\x1b[${startRow + i};3H${ANSI.bgBlack}${logoLines[i]}`
+  const inlineProto = supportsInlineImage()
+  const inlineSeq = inlineProto ? getInlineLogoSequence(logoCols, logoRows, inlineProto) : ''
+  if (inlineSeq) {
+    buf += `\x1b[${startRow};3H${inlineSeq}`
+  } else {
+    for (let i = 0; i < logoLines.length; i++) {
+      if (startRow + i <= termRows) {
+        buf += `\x1b[${startRow + i};3H${ANSI.bgBlack}${logoLines[i]}`
+      }
     }
   }
 
