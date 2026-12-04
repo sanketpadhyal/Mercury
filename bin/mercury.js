@@ -527,21 +527,31 @@ function renderHomeMenu(rootDir, selectedIdx, subview) {
   }
 
   if (row <= termRows) {
-    buf += `\x1b[${row};3H${ANSI.bgBlack}${ANSI.cyan}${ANSI.bold}OPTIONS${ANSI.reset}${ANSI.bgBlack}`
+    const ruleLen = Math.max(4, Math.min(44, textWidth - 11))
+    const rule = `${'\x1b[38;2;46;58;50m'}${'─'.repeat(ruleLen)}`
+    buf += `\x1b[${row};3H${ANSI.bgBlack}\x1b[38;2;238;134;150m◆ ${ANSI.magenta}${ANSI.bold}COMMANDS ${rule}${ANSI.reset}${ANSI.bgBlack}`
     row++
   }
 
+  const pillWidth = Math.max(24, Math.min(72, textWidth))
   for (let i = 0; i < options.length; i++) {
     if (row > termRows) break
     const active = i === selectedIdx
-    const prefixPlain = active ? '› ' : '  '
-    const labelPlain = `[${i + 1}] ${options[i].label}`
-    const hintPlain = ` — ${options[i].hint}`
-    const prefix = active ? `${ANSI.green}${ANSI.bold}› ` : `${ANSI.dim}  `
-    const title = active ? `${ANSI.green}${ANSI.bold}${labelPlain}` : `${ANSI.white}${labelPlain}`
-    const remaining = termCols - 4 - prefixPlain.length - labelPlain.length
-    const hint = remaining > 10 ? `${ANSI.dim}${fitLine(hintPlain, remaining)}${ANSI.reset}` : ANSI.reset
-    buf += `\x1b[${row};3H${ANSI.bgBlack}${prefix}${title}${hint}`
+    const rowBg = active ? '\x1b[48;2;14;32;22m' : ANSI.bgBlack
+    const badge = active
+      ? `\x1b[48;2;126;231;135m\x1b[38;2;0;0;0m${ANSI.bold} ${i + 1} ${ANSI.reset}${rowBg}`
+      : `\x1b[48;2;22;22;34m${ANSI.magenta} ${i + 1} ${ANSI.reset}${rowBg}`
+    const pointer = active ? `${ANSI.green}${ANSI.bold}▸ ` : '  '
+    const labelText = ` ${options[i].label}`
+    const hintText = ` · ${options[i].hint}`
+    const prefixLen = 2 + 3 + labelText.length
+    const availHint = Math.max(0, pillWidth - prefixLen - 1)
+    const clippedHint = availHint > 6 ? fitLine(hintText, availHint) : ''
+    const titleColor = active ? `${ANSI.bold}\x1b[38;2;255;255;255m` : ANSI.silver
+    const hintColor = active ? '\x1b[38;2;148;216;176m' : '\x1b[38;2;104;116;128m'
+    const usedLen = prefixLen + clippedHint.length
+    const pad = active ? ' '.repeat(Math.max(0, pillWidth - usedLen)) : ''
+    buf += `\x1b[${row};3H${rowBg}${pointer}${badge}${titleColor}${labelText}${hintColor}${clippedHint}${pad}${ANSI.reset}`
     row++
   }
 
