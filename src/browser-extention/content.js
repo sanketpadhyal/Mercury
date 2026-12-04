@@ -150,12 +150,17 @@
         scheduleAutoApply(codeEl, btn)
         return
       }
+      const rawText = readCodeText(codeEl).trim()
+      if (rawText.startsWith('{') && !rawText.endsWith('}')) {
+        scheduleAutoApply(codeEl, btn)
+        return
+      }
       const spec = extractEditSpec(codeEl)
       if (!spec) return
       const payloadHash = `${spec.path}:${spec.newContent ?? JSON.stringify(spec.edits)}`
       if (blockAppliedHashes.get(codeEl) === payloadHash) return
       void applySpecFromCode(codeEl, btn)
-    }, 1200)
+    }, 1400)
 
     blockTimers.set(codeEl, timer)
   }
@@ -220,6 +225,9 @@
           <div class="mercury-bot-strip" id="mercuryBotStrip"></div>
         </div>
         <div class="mercury-row">
+          <input type="text" class="mercury-input" id="mercuryTaskInput" placeholder="Task focus for smart context (optional)..." />
+        </div>
+        <div class="mercury-row">
           <input type="text" class="mercury-input" id="mercuryNoteInput" placeholder="Pin shared goal / note for all LLMs..." />
           <button type="button" class="mercury-btn" id="mercurySaveNoteBtn">Save</button>
         </div>
@@ -227,7 +235,11 @@
           <input type="text" class="mercury-input" id="mercuryFilterInput" placeholder="Filter files..." />
           <button type="button" class="mercury-btn" id="mercuryRefreshBtn">Sync</button>
         </div>
-        <button type="button" class="mercury-btn mercury-btn-primary" id="mercuryInjectContextBtn">Inject Shared Context (${activeLlm})</button>
+        <button type="button" class="mercury-btn mercury-btn-primary" id="mercuryInjectContextBtn">Inject Smart Context (${activeLlm})</button>
+        <div class="mercury-row">
+          <button type="button" class="mercury-btn" id="mercuryApplyAllBtn" style="flex:1">⚡ Apply All</button>
+          <button type="button" class="mercury-btn" id="mercuryUndoBtn" style="flex:1">↩ Undo Last</button>
+        </div>
         <div class="mercury-file-list" id="mercuryFileList"></div>
         <div class="mercury-history" id="mercuryHistory"></div>
         <div class="mercury-log" id="mercuryLog"></div>
@@ -247,11 +259,14 @@
   const closeBtn = document.getElementById('mercuryCloseBtn')
   const statusLine = document.getElementById('mercuryStatusLine')
   const botStrip = document.getElementById('mercuryBotStrip')
+  const taskInput = document.getElementById('mercuryTaskInput')
   const noteInput = document.getElementById('mercuryNoteInput')
   const saveNoteBtn = document.getElementById('mercurySaveNoteBtn')
   const filterInput = document.getElementById('mercuryFilterInput')
   const refreshBtn = document.getElementById('mercuryRefreshBtn')
   const injectContextBtn = document.getElementById('mercuryInjectContextBtn')
+  const applyAllBtn = document.getElementById('mercuryApplyAllBtn')
+  const undoBtn = document.getElementById('mercuryUndoBtn')
   const fileListEl = document.getElementById('mercuryFileList')
   const historyEl = document.getElementById('mercuryHistory')
   const logEl = document.getElementById('mercuryLog')
@@ -399,17 +414,54 @@
   })
 
   injectContextBtn.addEventListener('click', async () => {
-    setLog('Building shared cross-LLM context...')
-    const res = await sendBg({ type: 'MERCURY_TOOL', name: 'get_shared_context', args: {} })
+    const composer = findComposer()
+    const composerDraft = composer
+      ? (composer.value !== undefined ? composer.value : composer.innerText || '').trim()
+      : ''
+    const task = (taskInput.value || composerDraft || '').trim().slice(0, 300)
+    setLog('Packing smart workspace context...')
+    const res = await sendBg({
+      type: 'MERCURY_TOOL',
+      name: 'get_shared_context',
+      args: { task, maxChars: 24000 },
+    })
     if (!res?.ok) {
       setLog(`Error: ${res?.error || 'failed'}`)
       return
     }
     if (insertIntoComposer(res.text)) {
-      setLog(`Injected shared context into ${activeLlm}`)
+      setLog(`Injected smart context into ${activeLlm}`)
     } else {
       await navigator.clipboard.writeText(res.text).catch(() => void 0)
-      setLog('Copied shared context to clipboard')
+      setLog('Copied smart context to clipboard')
+    }
+  })
+
+  applyAllBtn.addEventListener('click', async () => {
+    const buttons = Array.from(document.querySelectorAll('.mercury-inline-apply-btn:not(.applied)'))
+    if (buttons.length === 0) {
+      setLog('No pending code blocks to apply')
+      return
+    }
+    setLog(`Applying ${buttons.length} code block(s)...`)
+    for (const btn of buttons) {
+      const pre = btn.previousElementSibling
+      const codeEl = pre?.querySelector('code')
+      if (codeEl) {
+        await applySpecFromCode(codeEl, btn)
+      }
+    }
+    setLog(`Applied ${buttons.length} code block(s)`)
+  })
+
+  undoBtn.addEventListener('click', async () => {
+    setLog('Reverting last edit...')
+    const res = await sendBg({ type: 'MERCURY_TOOL', name: 'undo_edit', args: {} })
+    if (res?.ok) {
+      setLog(res.text || 'Reverted')
+      void syncWorkspace()
+    } else {
+      setLog(`Error: ${res?.error || 'failed'}`)
     }
   })
 

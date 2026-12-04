@@ -41,13 +41,18 @@ export const MERCURY_CONFIG = {
     },
     {
       name: 'get_shared_context',
-      sig: '(llm?)',
-      desc: 'Returns project profile, shared goal, decisions, and recent edits across all LLMs.',
+      sig: '(llm?, task?, maxChars?)',
+      desc: 'Returns project profile, smart relevant file slices, shared goal, decisions, and edits across all LLMs.',
     },
     {
       name: 'save_shared_context',
       sig: '(goal?, decision?, llm?)',
       desc: 'Saves shared goal or decisions so switching to another LLM preserves the same context.',
+    },
+    {
+      name: 'undo_edit',
+      sig: '(llm?)',
+      desc: 'Reverts the last applied file edit cleanly using the session rollback stack.',
     },
   ],
 }

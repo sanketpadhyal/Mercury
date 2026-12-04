@@ -1,15 +1,17 @@
+import { summarizeDirectoryTree } from './context.js'
+
 export const MERCURY_SKILLS = [
   {
     id: 'codebase-awareness',
     title: 'Codebase Awareness',
     instruction:
-      'Inspect the shared workspace tree and read relevant files before proposing edits. Respect .gitignore and never expose or modify .git or .env* files.',
+      'Inspect the shared workspace tree, directory summary, and relevant file slices before proposing edits. Respect .gitignore and never expose or modify .git or .env* files.',
   },
   {
     id: 'live-edit-protocol',
     title: 'Live Edit Protocol',
     instruction:
-      'When using MCP tools, call apply_edit directly. When replying in web chat (ChatGPT, Claude, Gemini, Grok), output edits inside a fenced code block starting with "// path: relative/file/path.ext" or a JSON block { "path", "edits" | "newContent" } so Mercury applies changes live.',
+      'When using MCP tools, call apply_edit directly (prefer targeted search/replace edits for large files). When replying in web chat (ChatGPT, Claude, Gemini, Grok, DeepSeek), output either a JSON block { "path", "edits": [{ "search", "replace" }] } for surgical patches on large files or a fenced code block starting with "// path: relative/file/path.ext" with the COMPLETE file content.',
   },
   {
     id: 'cross-llm-continuity',
@@ -19,7 +21,14 @@ export const MERCURY_SKILLS = [
   },
 ]
 
-export function buildHandoffPrompt({ profile, files, memorySnapshot, targetLlm = 'llm' }) {
+export function buildHandoffPrompt({
+  profile,
+  files,
+  memorySnapshot,
+  targetLlm = 'llm',
+  task = '',
+  relevantFiles = [],
+}) {
   const sections = []
 
   sections.push(
@@ -28,6 +37,10 @@ export function buildHandoffPrompt({ profile, files, memorySnapshot, targetLlm =
     `Stack: ${profile.stack.length > 0 ? profile.stack.join(', ') : 'General'}`,
     `Files (${profile.totalFiles}): ${profile.entrypoints.length > 0 ? `entrypoints -> ${profile.entrypoints.join(', ')}` : 'see tree'}`
   )
+
+  if (task) {
+    sections.push(`\nCurrent Task:\n- ${task}`)
+  }
 
   if (memorySnapshot.goal) {
     sections.push(`\nShared Goal:\n- ${memorySnapshot.goal}`)
@@ -64,8 +77,20 @@ export function buildHandoffPrompt({ profile, files, memorySnapshot, targetLlm =
   }
 
   sections.push(
-    '\nWorkspace Tree:\n```\n' + files.slice(0, 160).join('\n') + '\n```'
+    '\nWorkspace Map:\n```\n' + summarizeDirectoryTree(files) + '\n```'
   )
+
+  if (relevantFiles.length > 0) {
+    sections.push(
+      '\nRelevant Code Context:\n' +
+        relevantFiles
+          .map(
+            (f) =>
+              `--- ${f.path} (${f.totalLines} lines) ---\n\`\`\`\n${f.content}\n\`\`\``
+          )
+          .join('\n\n')
+    )
+  }
 
   sections.push(
     '\nMercury Skills:\n' +

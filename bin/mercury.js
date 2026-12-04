@@ -13,6 +13,8 @@ import {
   buildProjectProfile,
   buildHandoffPrompt,
   parseLlmResponseEdits,
+  createIgnoreFilter,
+  selectRelevantFiles,
 } from '../src/mercury-skills/index.js'
 
 const ANSI = {
@@ -40,7 +42,6 @@ const ANSI = {
   showCursor: '\x1b[?25h',
 }
 
-const DEFAULT_IGNORES = new Set(['.git', '.mercury', 'node_modules', 'dist', 'build', '.next', '.DS_Store'])
 const BLOCKED_FILES = [/^\.git(\/|$)/, /^\.env($|\.)/i]
 const LOGO_PATH = new URL('../src/assets/logo.png', import.meta.url)
 
@@ -696,22 +697,25 @@ function resolveSafe(rootDir, relPath) {
   return { absPath, rel: posixRel }
 }
 
-async function listFiles(rootDir, subDir = '', maxFiles = 500) {
+async function listFiles(rootDir, subDir = '', maxFiles = 2000) {
   const start = subDir ? resolveSafe(rootDir, subDir).absPath : rootDir
+  const shouldIgnore = await createIgnoreFilter(rootDir)
+  const cap = Math.min(5000, Math.max(1, Number(maxFiles) || 2000))
   const files = []
 
   async function walk(dir) {
-    if (files.length >= maxFiles) return
+    if (files.length >= cap) return
     const entries = await fs.readdir(dir, { withFileTypes: true })
     entries.sort((a, b) => a.name.localeCompare(b.name))
     for (const entry of entries) {
-      if (files.length >= maxFiles) break
-      if (DEFAULT_IGNORES.has(entry.name)) continue
+      if (files.length >= cap) break
       const full = path.join(dir, entry.name)
+      const relPosix = path.relative(rootDir, full).split(path.sep).join('/')
+      if (shouldIgnore(relPosix, entry.isDirectory())) continue
       if (entry.isDirectory()) {
         await walk(full)
       } else if (entry.isFile()) {
-        files.push(path.relative(rootDir, full).split(path.sep).join('/'))
+        files.push(relPosix)
       }
     }
   }
@@ -778,7 +782,35 @@ function printSimpleDiff(relPath, before, after) {
   console.log('')
 }
 
-async function applyEdit(rootDir, { path: relPath, edits, newContent }, reviewMode) {
+function replaceWithFallback(content, search, replace) {
+  if (content.includes(search)) {
+    return content.replace(search, replace)
+  }
+  const normContent = content.replace(/\r\n/g, '\n')
+  const normSearch = search.replace(/\r\n/g, '\n')
+  if (normContent.includes(normSearch)) {
+    return normContent.replace(normSearch, replace)
+  }
+  const contentLines = normContent.split('\n')
+  const searchLines = normSearch.split('\n').map((l) => l.trimEnd())
+  for (let i = 0; i <= contentLines.length - searchLines.length; i++) {
+    let allMatch = true
+    for (let j = 0; j < searchLines.length; j++) {
+      if (contentLines[i + j].trimEnd() !== searchLines[j]) {
+        allMatch = false
+        break
+      }
+    }
+    if (allMatch) {
+      const before = contentLines.slice(0, i)
+      const after = contentLines.slice(i + searchLines.length)
+      return [...before, replace, ...after].join('\n')
+    }
+  }
+  return null
+}
+
+async function applyEdit(rootDir, { path: relPath, edits, newContent }, reviewMode, undoStack) {
   const { absPath, rel } = resolveSafe(rootDir, relPath)
   let exists = true
   let original = ''
@@ -794,10 +826,11 @@ async function applyEdit(rootDir, { path: relPath, edits, newContent }, reviewMo
   } else if (Array.isArray(edits) && edits.length > 0) {
     if (!exists) throw new Error(`File "${rel}" does not exist. Provide "newContent" to create it.`)
     for (const edit of edits) {
-      if (!updated.includes(edit.search)) {
+      const next = replaceWithFallback(updated, String(edit.search), String(edit.replace))
+      if (next === null) {
         throw new Error(`Search block not found in "${rel}": ${String(edit.search).slice(0, 80)}`)
       }
-      updated = updated.replace(edit.search, edit.replace)
+      updated = next
     }
   } else {
     throw new Error('Provide either "edits" or "newContent".')
@@ -824,9 +857,30 @@ async function applyEdit(rootDir, { path: relPath, edits, newContent }, reviewMo
 
   await fs.mkdir(path.dirname(absPath), { recursive: true })
   await fs.writeFile(absPath, updated, 'utf8')
+  if (Array.isArray(undoStack)) {
+    undoStack.push({ path: rel, existedBefore: exists, previousContent: original })
+    if (undoStack.length > 50) undoStack.shift()
+  }
   const msg = exists ? `Updated ${rel}` : `Created ${rel}`
   log('✔', ANSI.green, msg)
   return { applied: true, message: msg }
+}
+
+async function undoLastEdit(rootDir, undoStack) {
+  if (!undoStack || undoStack.length === 0) {
+    return { undone: false, message: 'Nothing to undo.' }
+  }
+  const entry = undoStack.pop()
+  const { absPath, rel } = resolveSafe(rootDir, entry.path)
+  if (!entry.existedBefore) {
+    await fs.rm(absPath, { force: true })
+    log('↩', ANSI.yellow, `Removed ${rel} (undo)`)
+    return { undone: true, path: rel, message: `Removed ${rel}` }
+  }
+  await fs.mkdir(path.dirname(absPath), { recursive: true })
+  await fs.writeFile(absPath, entry.previousContent, 'utf8')
+  log('↩', ANSI.yellow, `Reverted ${rel} (undo)`)
+  return { undone: true, path: rel, message: `Reverted ${rel}` }
 }
 
 const TOOL_DEFINITIONS = [
@@ -897,6 +951,8 @@ const TOOL_DEFINITIONS = [
       type: 'object',
       properties: {
         llm: { type: 'string' },
+        task: { type: 'string' },
+        maxChars: { type: 'number' },
       },
     },
   },
@@ -913,21 +969,47 @@ const TOOL_DEFINITIONS = [
       },
     },
   },
+  {
+    name: 'undo_edit',
+    description: MERCURY_CONFIG.tools[6].desc,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        llm: { type: 'string' },
+      },
+    },
+  },
 ]
 
-async function buildLiveContext(rootDir, memory, targetLlm) {
-  const files = await listFiles(rootDir, '', 500)
+async function buildLiveContext(rootDir, memory, targetLlm, task = '', maxChars = 24000) {
+  const files = await listFiles(rootDir, '', 3000)
   const profile = await buildProjectProfile(rootDir, files)
   const memorySnapshot = await memory.getSnapshot()
+  const relevantFiles = await selectRelevantFiles({
+    rootDir,
+    files,
+    task,
+    memorySnapshot,
+    maxFiles: 8,
+    maxChars: Math.min(48000, Math.max(4000, Number(maxChars) || 24000)),
+  })
   return {
     profile,
     files,
     memory: memorySnapshot,
-    prompt: buildHandoffPrompt({ profile, files, memorySnapshot, targetLlm }),
+    relevantFiles,
+    prompt: buildHandoffPrompt({
+      profile,
+      files,
+      memorySnapshot,
+      targetLlm,
+      task,
+      relevantFiles,
+    }),
   }
 }
 
-async function handleJsonRpc(rootDir, reviewMode, memory, llmLabel, msg) {
+async function handleJsonRpc(rootDir, reviewMode, memory, undoStack, llmLabel, msg) {
   const { id, method, params } = msg ?? {}
 
   if (method === 'initialize') {
@@ -977,7 +1059,7 @@ async function handleJsonRpc(rootDir, reviewMode, memory, llmLabel, msg) {
         text = matches.length > 0 ? matches.join('\n') : `No matches for "${args.query}".`
       } else if (name === 'apply_edit') {
         log('⚡', ANSI.magenta, `${tag}apply_edit ${args.path}`)
-        const res = await applyEdit(rootDir, args, reviewMode)
+        const res = await applyEdit(rootDir, args, reviewMode, undoStack)
         if (res.applied) {
           await memory.recordEdit({
             path: args.path,
@@ -987,8 +1069,8 @@ async function handleJsonRpc(rootDir, reviewMode, memory, llmLabel, msg) {
         }
         text = res.message
       } else if (name === 'get_shared_context') {
-        log('⚡', ANSI.magenta, `${tag}get_shared_context`)
-        const ctx = await buildLiveContext(rootDir, memory, actor)
+        log('⚡', ANSI.magenta, `${tag}get_shared_context${args.task ? ` (${args.task})` : ''}`)
+        const ctx = await buildLiveContext(rootDir, memory, actor, args.task || '', args.maxChars)
         text = ctx.prompt
       } else if (name === 'save_shared_context') {
         log('⚡', ANSI.magenta, `${tag}save_shared_context`)
@@ -999,6 +1081,13 @@ async function handleJsonRpc(rootDir, reviewMode, memory, llmLabel, msg) {
           llm: actor,
         })
         text = JSON.stringify(updated, null, 2)
+      } else if (name === 'undo_edit') {
+        log('⚡', ANSI.magenta, `${tag}undo_edit`)
+        const res = await undoLastEdit(rootDir, undoStack)
+        if (res.undone) {
+          await memory.recordEdit({ path: res.path, llm: actor, action: 'reverted' })
+        }
+        text = res.message
       } else {
         return {
           jsonrpc: '2.0',
@@ -1034,7 +1123,17 @@ async function handleJsonRpc(rootDir, reviewMode, memory, llmLabel, msg) {
 function readJson(req) {
   return new Promise((resolve, reject) => {
     const chunks = []
-    req.on('data', (c) => chunks.push(c))
+    let bytes = 0
+    const maxBytes = 10 * 1024 * 1024
+    req.on('data', (c) => {
+      bytes += c.length
+      if (bytes > maxBytes) {
+        reject(new Error('Request payload exceeds 10MB limit'))
+        req.destroy()
+        return
+      }
+      chunks.push(c)
+    })
     req.on('end', () => {
       try {
         const raw = Buffer.concat(chunks).toString('utf8').trim()
@@ -1052,6 +1151,7 @@ async function startServer({ rootDir, port, reviewMode, noTunnel }) {
   const memory = createSharedMemory(rootDir)
   await memory.load()
   const sessionClients = new Map()
+  const undoStack = []
 
   const server = http.createServer(async (req, res) => {
     res.setHeader('Access-Control-Allow-Origin', '*')
@@ -1077,6 +1177,7 @@ async function startServer({ rootDir, port, reviewMode, noTunnel }) {
           status: 'running',
           workspace: rootDir,
           mcpEndpoint: MERCURY_CONFIG.mcpPath,
+          undoDepth: undoStack.length,
           sharedContext: snapshot,
         })
       )
@@ -1085,7 +1186,9 @@ async function startServer({ rootDir, port, reviewMode, noTunnel }) {
 
     if (url.pathname === '/context' && req.method === 'GET') {
       const targetLlm = url.searchParams.get('llm') || 'llm'
-      const ctx = await buildLiveContext(rootDir, memory, targetLlm)
+      const task = url.searchParams.get('task') || ''
+      const maxChars = Number(url.searchParams.get('maxChars') || 24000)
+      const ctx = await buildLiveContext(rootDir, memory, targetLlm, task, maxChars)
       res.writeHead(200, { 'Content-Type': 'application/json' })
       res.end(JSON.stringify(ctx))
       return
@@ -1105,6 +1208,23 @@ async function startServer({ rootDir, port, reviewMode, noTunnel }) {
       return
     }
 
+    if (url.pathname === '/undo' && req.method === 'POST') {
+      try {
+        const body = await readJson(req)
+        const actor = String(body?.llm || req.headers['x-mercury-llm'] || 'user')
+        const undone = await undoLastEdit(rootDir, undoStack)
+        if (undone.undone) {
+          await memory.recordEdit({ path: undone.path, llm: actor, action: 'reverted' })
+        }
+        res.writeHead(200, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify(undone))
+      } catch (err) {
+        res.writeHead(400, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ error: err instanceof Error ? err.message : String(err) }))
+      }
+      return
+    }
+
     if (url.pathname === '/apply-raw' && req.method === 'POST') {
       try {
         const body = await readJson(req)
@@ -1113,7 +1233,7 @@ async function startServer({ rootDir, port, reviewMode, noTunnel }) {
         const outcomes = []
         for (const spec of parsedEdits) {
           log('⚡', ANSI.magenta, `${ANSI.cyan}[${actor}]${ANSI.reset}${ANSI.bgBlack} apply_edit ${spec.path}`)
-          const resEdit = await applyEdit(rootDir, spec, reviewMode)
+          const resEdit = await applyEdit(rootDir, spec, reviewMode, undoStack)
           if (resEdit.applied) {
             await memory.recordEdit({
               path: spec.path,
@@ -1149,7 +1269,7 @@ async function startServer({ rootDir, port, reviewMode, noTunnel }) {
           log('ℹ', ANSI.cyan, `[${clientName}] connected (session ${sid.slice(0, 8)}...)`)
         }
         const sessionClient = sessionClients.get(sid) || req.headers['x-mercury-llm'] || 'mcp-client'
-        const reply = await handleJsonRpc(rootDir, reviewMode, memory, sessionClient, body)
+        const reply = await handleJsonRpc(rootDir, reviewMode, memory, undoStack, sessionClient, body)
         if (reply === null) {
           res.writeHead(202)
           res.end()
