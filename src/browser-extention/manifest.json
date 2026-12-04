@@ -19,7 +19,8 @@
   "web_accessible_resources": [
     {
       "resources": [
-        "icon.png"
+        "icon.png",
+        "app-logos/*"
       ],
       "matches": [
         "<all_urls>"

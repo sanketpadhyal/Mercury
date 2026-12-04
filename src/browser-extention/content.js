@@ -269,8 +269,17 @@
       chip.className = `mercury-bot-chip${bot.id === activeLlm ? ' active' : ''}`
       chip.title = `Switch to ${bot.name}`
       const iconWrap = document.createElement('div')
-      iconWrap.style.color = bot.tint
-      iconWrap.innerHTML = bot.svg
+      iconWrap.className = 'mercury-bot-icon'
+      if (bot.logo) {
+        const img = document.createElement('img')
+        img.src = chrome.runtime.getURL(bot.logo)
+        img.alt = bot.name
+        img.className = 'mercury-bot-logo-img'
+        iconWrap.appendChild(img)
+      } else {
+        iconWrap.style.color = bot.tint || '#1d1d1f'
+        iconWrap.innerHTML = bot.svg || ''
+      }
       const name = document.createElement('span')
       name.textContent = bot.name
       chip.appendChild(iconWrap)

@@ -42,15 +42,23 @@ async function renderBots() {
 
     const icon = document.createElement('span')
     icon.className = 'bot-icon'
-    icon.style.color = bot.tint
-    icon.innerHTML = bot.svg
+    if (bot.logo) {
+      const img = document.createElement('img')
+      img.src = bot.logo
+      img.alt = bot.name
+      img.className = 'bot-logo-img'
+      icon.appendChild(img)
+    } else {
+      icon.style.color = bot.tint || '#1d1d1f'
+      icon.innerHTML = bot.svg || ''
+    }
 
-    const label = document.createElement('span')
-    label.className = 'bot-name'
-    label.textContent = bot.name
+    const title = document.createElement('span')
+    title.className = 'bot-name'
+    title.textContent = bot.name
 
     tile.appendChild(icon)
-    tile.appendChild(label)
+    tile.appendChild(title)
     tile.addEventListener('click', () => void openChatbot(bot))
     botGrid.appendChild(tile)
   }

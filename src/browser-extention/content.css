@@ -211,9 +211,25 @@
   box-shadow: 0 2px 8px rgba(0, 122, 255, 0.14);
 }
 
+.mercury-bot-icon {
+  width: 22px;
+  height: 22px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
 .mercury-bot-chip svg {
-  width: 17px;
-  height: 17px;
+  width: 18px;
+  height: 18px;
+}
+
+.mercury-bot-logo-img {
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  object-fit: cover;
+  display: block;
 }
 
 .mercury-bot-chip span {
