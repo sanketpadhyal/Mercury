@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import logo from '../assets/logo.png'
 import { MERCURY_CONFIG } from '../config.js'
 import './landing.css'
 
@@ -11,8 +10,33 @@ interface BurstParticle {
   color: string
 }
 
+interface FrogFrame {
+  arm: string
+  eyeL: string
+  eyeR: string
+  mouth: string
+  dropY: number
+  say: string
+}
+
+const IDLE_FRAMES: FrogFrame[] = [
+  { arm: '╲', eyeL: '◉', eyeR: '◉', mouth: '╰─╯', dropY: 0, say: 'hi! ^‿^' },
+  { arm: '╱', eyeL: '◉', eyeR: '◉', mouth: '╰─╯', dropY: 0, say: 'hi! (*^▽^*)' },
+  { arm: '│', eyeL: '─', eyeR: '─', mouth: '╰─╯', dropY: 1, say: 'ribbit!' },
+  { arm: '╲', eyeL: '◉', eyeR: '◉', mouth: '╰─╯', dropY: 0, say: 'ready ⚡' },
+]
+
+const HAPPY_FRAME: FrogFrame = {
+  arm: '╱',
+  eyeL: '^',
+  eyeR: '^',
+  mouth: '╰▽╯',
+  dropY: 0,
+  say: 'hi! *boing!*',
+}
+
 const FROG_MOODS = [
-  { face: '^‿^', text: 'ribbit! ready when you are' },
+  { face: '^‿^', text: 'hi! ready when you are' },
   { face: '(*^▽^*)', text: 'boing! hopping into your codebase' },
   { face: '( •̀ ω •́ )✧', text: 'start server or grab the extension!' },
   { face: '(づ｡◕‿‿◕｡)づ', text: 'zero storage. zero auth. 100% local.' },
@@ -21,12 +45,12 @@ const FROG_MOODS = [
 ]
 
 const BURST_GLYPHS = [
+  { text: 'hi!', color: '#7ee787' },
   { text: '^‿^', color: '#7ee787' },
   { text: 'ribbit!', color: '#7ee787' },
   { text: '✨', color: '#fde68a' },
-  { text: '💧', color: '#a5b4fc' },
+  { text: '💧', color: '#bacde0' },
   { text: '*boing!*', color: '#f48fb1' },
-  { text: '⚡', color: '#7ee787' },
   { text: '♥', color: '#f48fb1' },
 ]
 
@@ -34,10 +58,42 @@ const INSTALL_COMMANDS = MERCURY_CONFIG.commands
 const MCP_TOOLS = MERCURY_CONFIG.tools
 const CLI_FLAGS = MERCURY_CONFIG.flags
 
+function TerminalFrog({ frame, showBubble = true }: { frame: FrogFrame; showBubble?: boolean }) {
+  return (
+    <pre className="terminal-frog-art" aria-hidden="true">
+      <span className="f-green">{'     ▄▄▄▄     ▄▄▄▄     '}</span>
+      <span className="f-silver">{frame.dropY === 0 ? ' ▄ ' : '   '}</span>
+      {'\n'}
+      <span className="f-green">{'    ▐█'}</span>
+      <span className="f-white">{frame.eyeL}</span>
+      <span className="f-green">{' █▌▄▄▄▐█'}</span>
+      <span className="f-white">{frame.eyeR}</span>
+      <span className="f-green">{' █▌   '}</span>
+      <span className="f-silver">{frame.dropY === 0 ? '███' : ' ▄ '}</span>
+      {showBubble && <span className="f-say">{`  ${frame.say}`}</span>}
+      {'\n'}
+      <span className="f-green">{`  ${frame.arm}▝███████████████▘  `}</span>
+      <span className="f-silver">{frame.dropY === 0 ? '▝▀▘' : '███'}</span>
+      {'\n'}
+      <span className="f-green">{'   ▐██ '}</span>
+      <span className="f-pink">{'// '}</span>
+      <span className="f-white">{frame.mouth}</span>
+      <span className="f-pink">{' // '}</span>
+      <span className="f-green">{'██▌  '}</span>
+      <span className="f-silver">{frame.dropY === 1 ? '▝▀▘' : '   '}</span>
+      {'\n'}
+      <span className="f-green">{'    ▝▀▀▀▀▀▀▀▀▀▀▀▀▀▘'}</span>
+      {'\n'}
+      <span className="f-green">{'      ▘▘       ▝▝'}</span>
+    </pre>
+  )
+}
+
 export default function Landing() {
   const [bootPhase, setBootPhase] = useState<'center' | 'glide' | 'open'>('center')
   const [activeOption, setActiveOption] = useState<'server' | 'extension'>('server')
 
+  const [idleFrameIdx, setIdleFrameIdx] = useState(0)
   const [tapCount, setTapCount] = useState(0)
   const [isJumping, setIsJumping] = useState(false)
   const [isMegaJump, setIsMegaJump] = useState(false)
@@ -96,14 +152,18 @@ export default function Landing() {
   }, [tapCount])
 
   useEffect(() => {
+    const timer = window.setInterval(() => {
+      setIdleFrameIdx((idx) => (idx + 1) % IDLE_FRAMES.length)
+    }, 600)
     return () => {
+      window.clearInterval(timer)
       if (jumpTimerRef.current) window.clearTimeout(jumpTimerRef.current)
     }
   }, [])
 
   useEffect(() => {
     if (bootPhase === 'center') {
-      const t = window.setTimeout(() => setBootPhase('glide'), 850)
+      const t = window.setTimeout(() => setBootPhase('glide'), 1050)
       return () => window.clearTimeout(t)
     }
     if (bootPhase === 'glide') {
@@ -161,6 +221,7 @@ export default function Landing() {
 
   const mood = FROG_MOODS[moodIndex]
   const activeCommand = INSTALL_COMMANDS[selectedCmd]
+  const currentFrogFrame = isJumping ? HAPPY_FRAME : IDLE_FRAMES[idleFrameIdx]
 
   return (
     <div className={`cli-page phase-${bootPhase}`}>
@@ -171,8 +232,8 @@ export default function Landing() {
           aria-label="Launching Mercury CLI"
         >
           <div className="splash-logo-anchor">
-            <div className="splash-frame">
-              <img src={logo} alt="Mercury mascot" className="mascot-img" draggable={false} />
+            <div className="splash-terminal-box">
+              <TerminalFrog frame={IDLE_FRAMES[idleFrameIdx]} showBubble />
             </div>
             <div className="splash-title">
               mercury<span className="cursor-underscore">_</span>
@@ -214,24 +275,11 @@ export default function Landing() {
                   isMegaJump ? 'is-mega' : ''
                 }`}
                 onClick={triggerFrogJump}
-                aria-label="Tap Mercury frog mascot to make it smile and jump"
+                aria-label="Tap Mercury frog mascot to make it wave, smile, and jump"
               >
-                <span className="mascot-glow" aria-hidden="true" />
-                <span className="mascot-frame">
-                  <img
-                    src={logo}
-                    alt="Mercury mascot"
-                    className="mascot-img"
-                    draggable={false}
-                  />
-                </span>
-
-                <span
-                  className={`mascot-emote-badge ${isJumping ? 'visible' : ''}`}
-                  aria-hidden="true"
-                >
-                  {mood.face}
-                </span>
+                <div className="mascot-terminal-card">
+                  <TerminalFrog frame={currentFrogFrame} showBubble />
+                </div>
 
                 <span className="particle-layer" aria-hidden="true">
                   {particles.map((p) => (
@@ -255,7 +303,7 @@ export default function Landing() {
               <div className="mascot-shadow" aria-hidden="true" />
               <span className="tap-hint">
                 {tapCount === 0
-                  ? 'tap frog to jump'
+                  ? 'tap frog to wave & jump'
                   : `hops: ${tapCount}${isMegaJump ? ' · mega!' : ''}`}
               </span>
             </div>

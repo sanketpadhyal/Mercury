@@ -59,16 +59,33 @@
   opacity: 0.9;
 }
 
-.splash-frame {
-  position: relative;
-  width: 168px;
-  height: 156px;
-  border-radius: 20px;
-  overflow: hidden;
-  border: 1.5px solid #263329;
+.splash-terminal-box {
+  padding: 16px 20px;
+  border-radius: 14px;
+  border: 1px solid #1e2d22;
   background: #000000;
-  box-shadow: 0 0 42px rgba(126, 231, 135, 0.16);
+  box-shadow: 0 0 42px rgba(126, 231, 135, 0.14);
 }
+
+.terminal-frog-art {
+  margin: 0;
+  font-family: inherit;
+  font-size: 13px;
+  line-height: 1.25;
+  white-space: pre;
+  user-select: none;
+  text-align: left;
+}
+
+.splash-terminal-box .terminal-frog-art {
+  font-size: 16px;
+}
+
+.f-green { color: #7ee787; }
+.f-white { color: #ffffff; }
+.f-pink { color: #f48fb1; }
+.f-silver { color: #bacde0; }
+.f-say { color: #fde68a; font-weight: 700; }
 
 .splash-title {
   font-size: 24px;
@@ -226,12 +243,12 @@
   transform-origin: center bottom;
 }
 
-.mascot-button:hover .mascot-frame {
+.mascot-button:hover .mascot-terminal-card {
   border-color: rgba(126, 231, 135, 0.65);
-  box-shadow: 0 0 26px rgba(126, 231, 135, 0.22);
+  box-shadow: 0 0 26px rgba(126, 231, 135, 0.18);
 }
 
-.mascot-button:focus-visible .mascot-frame {
+.mascot-button:focus-visible .mascot-terminal-card {
   outline: 2px solid #7ee787;
   outline-offset: 4px;
 }
@@ -244,73 +261,13 @@
   animation: frogMegaJump 0.68s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
-.mascot-glow {
-  position: absolute;
-  inset: -8px;
-  border-radius: 22px;
-  background: radial-gradient(
-    circle,
-    rgba(126, 231, 135, 0.14) 0%,
-    rgba(126, 231, 135, 0) 70%
-  );
-  pointer-events: none;
-}
-
-.mascot-frame {
-  position: relative;
-  display: block;
-  width: 112px;
-  height: 104px;
-  border-radius: 16px;
-  overflow: hidden;
-  border: 1.5px solid #263329;
+.mascot-terminal-card {
+  padding: 10px 14px;
+  border-radius: 12px;
+  border: 1px solid #1e2a21;
   background: #000000;
   transition: border-color 0.2s ease, box-shadow 0.2s ease;
-  box-shadow: 0 8px 24px rgba(126, 231, 135, 0.12);
-}
-
-.mascot-frame::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: repeating-linear-gradient(
-    to bottom,
-    rgba(0, 0, 0, 0) 0px,
-    rgba(0, 0, 0, 0) 2px,
-    rgba(0, 0, 0, 0.2) 3px,
-    rgba(0, 0, 0, 0) 4px
-  );
-  pointer-events: none;
-}
-
-.mascot-img {
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
-  display: block;
-}
-
-.mascot-emote-badge {
-  position: absolute;
-  top: -12px;
-  right: -12px;
-  background: #07160c;
-  border: 1px solid #7ee787;
-  color: #7ee787;
-  font-size: 11px;
-  font-weight: 700;
-  padding: 2px 7px;
-  border-radius: 999px;
-  white-space: nowrap;
-  opacity: 0;
-  transform: translateY(6px) scale(0.8);
-  transition: opacity 0.18s ease, transform 0.22s ease;
-  pointer-events: none;
-}
-
-.mascot-emote-badge.visible {
-  opacity: 1;
-  transform: translateY(0) scale(1);
+  box-shadow: 0 8px 24px rgba(126, 231, 135, 0.09);
 }
 
 .particle-layer {
