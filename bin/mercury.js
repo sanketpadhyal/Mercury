@@ -206,13 +206,69 @@ function renderLogoHalfBlocks(cols, rows) {
       }
     }
 
+    for (let y = 0; y <= 46; y++) {
+      for (let x = 87; x < sw; x++) {
+        const idx = y * sw + x
+        const di = idx * 3
+        const isGreen = grid[di + 1] > grid[di] + 20 && grid[di + 1] > grid[di + 2] + 20
+        if (!isGreen && (y < 36 || x > 94)) bg[idx] = 1
+      }
+    }
+
+    minX = sw
+    minY = sh
+    maxX = 0
+    maxY = 0
+    for (let y = 5; y < sh - 5; y++) {
+      for (let x = 5; x < sw - 5; x++) {
+        if (!bg[y * sw + x]) {
+          if (x < minX) minX = x
+          if (y < minY) minY = y
+          if (x > maxX) maxX = x
+          if (y > maxY) maxY = y
+        }
+      }
+    }
+
+    const hasDrop = cols >= 16
     const cropX = Math.max(0, minX - 1)
-    const cropY = Math.max(0, minY - 1)
-    const cropW = Math.max(1, Math.min(sw - cropX, maxX - minX + 3))
-    const cropH = Math.max(1, Math.min(sh - cropY, maxY - minY + 3))
+    const cropY = Math.max(0, minY - (hasDrop ? 6 : 2))
+    const cropW = Math.max(1, maxX - minX + (hasDrop ? 16 : 4))
+    const cropH = Math.max(1, maxY - minY + (hasDrop ? 8 : 4))
     const pxHeight = rows * 2
 
+    const palette = {
+      B: [42, 56, 46],
+      S: [176, 194, 212],
+      W: [248, 252, 255],
+    }
+    const dropMap = new Map()
+    if (hasDrop) {
+      const cx = cols - 3
+      const dropShape = cols >= 20
+        ? [
+            [cx, 0, 'B'],
+            [cx - 1, 1, 'B'], [cx, 1, 'S'], [cx + 1, 1, 'B'],
+            [cx - 2, 2, 'B'], [cx - 1, 2, 'S'], [cx, 2, 'S'], [cx + 1, 2, 'S'], [cx + 2, 2, 'B'],
+            [cx - 2, 3, 'B'], [cx - 1, 3, 'W'], [cx, 3, 'S'], [cx + 1, 3, 'S'], [cx + 2, 3, 'B'],
+            [cx - 1, 4, 'B'], [cx, 4, 'B'], [cx + 1, 4, 'B'],
+          ]
+        : [
+            [cx, 0, 'S'],
+            [cx - 1, 1, 'S'], [cx, 1, 'W'], [cx + 1, 1, 'S'],
+            [cx - 1, 2, 'S'], [cx, 2, 'S'], [cx + 1, 2, 'S'],
+          ]
+      for (const [dx, dy, key] of dropShape) {
+        if (dx >= 0 && dx < cols && dy >= 0 && dy < pxHeight) {
+          dropMap.set(`${dx},${dy}`, palette[key])
+        }
+      }
+    }
+
     const sampleCrisp = (gx, gy) => {
+      const dropPixel = dropMap.get(`${gx},${gy}`)
+      if (dropPixel) return dropPixel
+
       const x0 = Math.floor(cropX + (gx / cols) * cropW)
       const x1 = Math.max(x0 + 1, Math.floor(cropX + ((gx + 1) / cols) * cropW))
       const y0 = Math.floor(cropY + (gy / pxHeight) * cropH)
