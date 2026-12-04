@@ -346,10 +346,24 @@ async function playSplashToTopLeft() {
   }
 }
 
-function renderHomeMenu(selectedIdx, subview) {
+function hasMercuryFile(rootDir) {
+  return fsSync.existsSync(path.join(rootDir, '.mercury'))
+}
+
+async function writeMercuryFile(rootDir) {
+  const target = path.join(rootDir, '.mercury')
+  await fs.writeFile(
+    target,
+    JSON.stringify({ version: MERCURY_CONFIG.version, initializedAt: new Date().toISOString() }, null, 2) + '\n',
+    'utf8'
+  )
+}
+
+function renderHomeMenu(rootDir, selectedIdx, subview) {
   const { rows: termRows, cols: termCols } = getTerminalSize()
   const { cols: logoCols, rows: logoRows } = getLogoSize(termRows, termCols)
   const logoLines = renderLogoHalfBlocks(logoCols, logoRows)
+  const initialized = hasMercuryFile(rootDir)
 
   let buf = ANSI.syncStart + ANSI.bgBlack
   const blank = `${ANSI.bgBlack}${' '.repeat(termCols)}${ANSI.reset}`
@@ -368,13 +382,31 @@ function renderHomeMenu(selectedIdx, subview) {
   const infoCol = 3 + logoCols + 3
   const rightAvail = Math.max(16, termCols - infoCol - 1)
   const titleRow = startRow + Math.max(0, Math.floor(logoRows / 2) - 1)
+  const hintNav = initialized ? '↑/↓ + Enter or press 1–4' : 'Enter or 1 to setup · q to quit'
   buf += `\x1b[${titleRow};${infoCol}H${ANSI.bgBlack}${ANSI.bold}${ANSI.white}mercury${ANSI.green}_${ANSI.reset}${ANSI.bgBlack} ${ANSI.dim}v${MERCURY_CONFIG.version}${ANSI.reset}`
   if (titleRow + 2 <= termRows) {
-    buf += `\x1b[${titleRow + 2};${infoCol}H${ANSI.bgBlack}${ANSI.dim}${fitLine('↑/↓ + Enter or press 1–4', rightAvail)}${ANSI.reset}`
+    buf += `\x1b[${titleRow + 2};${infoCol}H${ANSI.bgBlack}${ANSI.dim}${fitLine(hintNav, rightAvail)}${ANSI.reset}`
   }
 
   let row = startRow + logoLines.length + (compact ? 1 : 2)
   const textWidth = Math.max(24, termCols - 5)
+
+  if (subview === 'setup') {
+    const setupLines = [
+      `${ANSI.green}${ANSI.bold}SETUP MERCURY${ANSI.reset}`,
+      `${ANSI.white}${fitLine(`Workspace: ${rootDir}`, textWidth)}${ANSI.reset}`,
+      `${ANSI.white}${fitLine('No .mercury file found in this directory.', textWidth)}${ANSI.reset}`,
+      `${ANSI.dim}${fitLine('Press Enter to create .mercury & continue (Esc to go back)', textWidth)}${ANSI.reset}`,
+    ]
+    for (const line of setupLines) {
+      if (row > termRows) break
+      buf += `\x1b[${row};3H${ANSI.bgBlack}${line}`
+      row++
+    }
+    buf += ANSI.syncEnd
+    process.stdout.write(buf)
+    return
+  }
 
   if (subview === 'extension') {
     const extLines = [
@@ -398,7 +430,16 @@ function renderHomeMenu(selectedIdx, subview) {
   const aboutText =
     'Mercury is an open-source CLI that connects your local codebase to ChatGPT or any LLM with real-time context and live colored diffs in your terminal.'
   const aboutLines = wrapText(aboutText, textWidth)
-  const neededRowsForOptions = 6
+  const options = initialized
+    ? [
+        { label: 'Start Server', hint: 'local MCP & HTTP bridge (auto-apply)' },
+        { label: 'Start Server (--review)', hint: 'confirm [y/N] before edits' },
+        { label: 'Download Extension', hint: 'connect ChatGPT / Gemini / Claude web' },
+        { label: 'Exit', hint: 'quit mercury' },
+      ]
+    : [{ label: 'Setup Mercury', hint: 'initialize .mercury in this directory' }]
+
+  const neededRowsForOptions = options.length + 2
   const maxAboutLines = Math.max(1, termRows - row - neededRowsForOptions)
 
   if (row <= termRows - neededRowsForOptions) {
@@ -419,13 +460,6 @@ function renderHomeMenu(selectedIdx, subview) {
     row++
   }
 
-  const options = [
-    { label: 'Start Server', hint: 'local MCP & HTTP bridge (auto-apply)' },
-    { label: 'Start Server (--review)', hint: 'confirm [y/N] before edits' },
-    { label: 'Download Extension', hint: 'connect ChatGPT / Gemini / Claude web' },
-    { label: 'Exit', hint: 'quit mercury' },
-  ]
-
   for (let i = 0; i < options.length; i++) {
     if (row > termRows) break
     const active = i === selectedIdx
@@ -444,7 +478,7 @@ function renderHomeMenu(selectedIdx, subview) {
   process.stdout.write(buf)
 }
 
-function promptInteractiveMenu() {
+function promptInteractiveMenu(rootDir) {
   return new Promise((resolve) => {
     let selected = 0
     let subview = 'menu'
@@ -458,10 +492,10 @@ function promptInteractiveMenu() {
     process.stdin.resume()
     process.stdin.setEncoding('utf8')
 
-    renderHomeMenu(selected, subview)
+    renderHomeMenu(rootDir, selected, subview)
 
     const onResize = () => {
-      renderHomeMenu(selected, subview)
+      renderHomeMenu(rootDir, selected, subview)
     }
     process.stdout.on('resize', onResize)
 
@@ -478,7 +512,7 @@ function promptInteractiveMenu() {
       resolve(choice)
     }
 
-    const onData = (key) => {
+    const onData = async (key) => {
       if (key.startsWith('\u001b[<') || key.startsWith('\u001b[M')) {
         return
       }
@@ -487,27 +521,48 @@ function promptInteractiveMenu() {
         return
       }
 
+      if (subview === 'setup') {
+        if (key === '\r' || key === '\n') {
+          await writeMercuryFile(rootDir)
+          subview = 'menu'
+          selected = 0
+          renderHomeMenu(rootDir, selected, subview)
+        } else if (key === '\u001b') {
+          subview = 'menu'
+          renderHomeMenu(rootDir, selected, subview)
+        }
+        return
+      }
+
       if (subview === 'extension') {
         if (key === '\r' || key === '\n' || key === '\u001b') {
           subview = 'menu'
-          renderHomeMenu(selected, subview)
+          renderHomeMenu(rootDir, selected, subview)
+        }
+        return
+      }
+
+      if (!hasMercuryFile(rootDir)) {
+        if (key === '1' || key === '\r' || key === '\n') {
+          subview = 'setup'
+          renderHomeMenu(rootDir, selected, subview)
         }
         return
       }
 
       if (key === '\u001b[A' || key === 'k') {
         selected = (selected + 3) % 4
-        renderHomeMenu(selected, subview)
+        renderHomeMenu(rootDir, selected, subview)
       } else if (key === '\u001b[B' || key === 'j') {
         selected = (selected + 1) % 4
-        renderHomeMenu(selected, subview)
+        renderHomeMenu(rootDir, selected, subview)
       } else if (key === '1') {
         finish('start')
       } else if (key === '2') {
         finish('review')
       } else if (key === '3') {
         subview = 'extension'
-        renderHomeMenu(selected, subview)
+        renderHomeMenu(rootDir, selected, subview)
       } else if (key === '4') {
         finish('exit')
       } else if (key === '\r' || key === '\n') {
@@ -515,7 +570,7 @@ function promptInteractiveMenu() {
         else if (selected === 1) finish('review')
         else if (selected === 2) {
           subview = 'extension'
-          renderHomeMenu(selected, subview)
+          renderHomeMenu(rootDir, selected, subview)
         } else finish('exit')
       }
     }
@@ -1078,7 +1133,7 @@ async function main() {
   }
 
   await playSplashToTopLeft()
-  const choice = await promptInteractiveMenu()
+  const choice = await promptInteractiveMenu(rootDir)
 
   if (choice === 'exit') {
     cleanupTty()
