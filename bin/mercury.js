@@ -3,7 +3,6 @@ import http from 'node:http'
 import fs from 'node:fs/promises'
 import fsSync from 'node:fs'
 import path from 'node:path'
-import zlib from 'node:zlib'
 import readline from 'node:readline/promises'
 import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
@@ -47,9 +46,8 @@ function getTerminalSize() {
 }
 
 function getLogoSize(termRows, termCols) {
-  if (termRows <= 16 || termCols < 56) return { cols: 14, rows: 6 }
-  if (termRows <= 24 || termCols < 88) return { cols: 18, rows: 8 }
-  return { cols: 24, rows: 11 }
+  if (termRows <= 16 || termCols < 56) return { cols: 16, rows: 7 }
+  return { cols: 22, rows: 10 }
 }
 
 let detectedInlineProto = null
@@ -162,97 +160,60 @@ function log(icon, color, text) {
   console.log(`${ANSI.bgBlack}${ANSI.dim}${ts}${ANSI.reset}${ANSI.bgBlack} ${color}${icon}${ANSI.reset}${ANSI.bgBlack} ${text}${ANSI.reset}`)
 }
 
-function decodePngRgba(fileUrl) {
-  const buf = fsSync.readFileSync(fileUrl)
-  const width = buf.readUInt32BE(16)
-  const height = buf.readUInt32BE(20)
-  if (buf[24] !== 8 || buf[25] !== 6) {
-    throw new Error('Unsupported PNG format')
-  }
-
-  const idatChunks = []
-  let offset = 8
-  while (offset < buf.length) {
-    const len = buf.readUInt32BE(offset)
-    const type = buf.toString('ascii', offset + 4, offset + 8)
-    if (type === 'IDAT') idatChunks.push(buf.subarray(offset + 8, offset + 8 + len))
-    if (type === 'IEND') break
-    offset += 12 + len
-  }
-
-  const raw = zlib.inflateSync(Buffer.concat(idatChunks))
-  const bpp = 4
-  const stride = width * bpp
-  const out = Buffer.alloc(height * stride)
-
-  const paeth = (a, b, c) => {
-    const p = a + b - c
-    const pa = Math.abs(p - a)
-    const pb = Math.abs(p - b)
-    const pc = Math.abs(p - c)
-    return pa <= pb && pa <= pc ? a : pb <= pc ? b : c
-  }
-
-  let pos = 0
-  for (let y = 0; y < height; y++) {
-    const filter = raw[pos++]
-    const rowStart = y * stride
-    for (let x = 0; x < stride; x++) {
-      const val = raw[pos++]
-      const a = x >= bpp ? out[rowStart + x - bpp] : 0
-      const b = y > 0 ? out[rowStart - stride + x] : 0
-      const c = y > 0 && x >= bpp ? out[rowStart - stride + x - bpp] : 0
-      let decoded = val
-      if (filter === 1) decoded = (val + a) & 0xff
-      else if (filter === 2) decoded = (val + b) & 0xff
-      else if (filter === 3) decoded = (val + ((a + b) >> 1)) & 0xff
-      else if (filter === 4) decoded = (val + paeth(a, b, c)) & 0xff
-      out[rowStart + x] = decoded
-    }
-  }
-
-  return { width, height, data: out }
-}
-
 function renderLogoHalfBlocks(cols, rows) {
-  try {
-    const img = decodePngRgba(LOGO_PATH)
-    const pxHeight = rows * 2
-
-    const sampleNearest = (px, py) => {
-      const sx = Math.min(img.width - 1, Math.floor(((px + 0.5) / cols) * img.width))
-      const sy = Math.min(img.height - 1, Math.floor(((py + 0.5) / pxHeight) * img.height))
-      const i = (sy * img.width + sx) * 4
-      const a = img.data[i + 3] / 255
-      if (a < 0.25) return [0, 0, 0]
-      return [
-        Math.round(img.data[i] * a),
-        Math.round(img.data[i + 1] * a),
-        Math.round(img.data[i + 2] * a),
-      ]
-    }
-
-    const lines = []
-    for (let row = 0; row < rows; row++) {
-      let line = ''
-      const topY = row * 2
-      const botY = row * 2 + 1
-      for (let col = 0; col < cols; col++) {
-        const [tr, tg, tb] = sampleNearest(col, topY)
-        const [br, bgc, bb] = sampleNearest(col, botY)
-        line += `\x1b[48;2;${tr};${tg};${tb}m\x1b[38;2;${br};${bgc};${bb}m▄`
-      }
-      lines.push(`${line}${ANSI.reset}${ANSI.bgBlack}`)
-    }
-    return lines
-  } catch {
-    return [
-      `${ANSI.green}   ╭──────────╮   ${ANSI.reset}`,
-      `${ANSI.green}  │  ◉    ◉  │    ${ANSI.reset}`,
-      `${ANSI.green}  │  ╰────╯  │    ${ANSI.reset}`,
-      `${ANSI.green}   ╰──────────╯   ${ANSI.reset}`,
-    ]
+  const sprite = [
+    '   ................   ',
+    '  ..................  ',
+    ' ................#... ',
+    ' ...............#S#.. ',
+    ' ....####..####.#SS#. ',
+    ' ...#G##G##G##G#WSS#. ',
+    ' ...#WDW#GG#WDW#SSSS# ',
+    ' ...##W##GG##W##.###. ',
+    ' ..#GGGGGGGGGGGGGG#.. ',
+    ' ..#GGPPGGGGGGPPGG#.. ',
+    ' ..#GPPGGGGGGGGPPG#.. ',
+    ' ..#GGGGGGGGGGGGGG#.. ',
+    ' ...#GGGG#GG#GGGG#... ',
+    ' ...#GGGGG##GGGGG#... ',
+    ' ....#GGGGGGGGGG#.... ',
+    ' .....##GGGGGG##..... ',
+    ' .......######....... ',
+    '  ..................  ',
+    '   ................   ',
+    '    ..............    ',
+  ]
+  const palette = {
+    ' ': [0, 0, 0],
+    '.': [249, 255, 252],
+    '#': [32, 44, 34],
+    D: [28, 40, 30],
+    G: [144, 213, 140],
+    P: [238, 134, 150],
+    S: [176, 194, 212],
+    W: [255, 255, 255],
   }
+
+  const pxHeight = rows * 2
+  const sampleSprite = (px, py) => {
+    const sy = Math.min(sprite.length - 1, Math.floor(((py + 0.5) / pxHeight) * sprite.length))
+    const sx = Math.min(sprite[0].length - 1, Math.floor(((px + 0.5) / cols) * sprite[0].length))
+    return palette[sprite[sy][sx]] || [0, 0, 0]
+  }
+
+  const lines = []
+  for (let row = 0; row < rows; row++) {
+    let line = ''
+    const topY = row * 2
+    const botY = row * 2 + 1
+    for (let col = 0; col < cols; col++) {
+      const [tr, tg, tb] = sampleSprite(col, topY)
+      const [br, bgc, bb] = sampleSprite(col, botY)
+      line += `\x1b[48;2;${tr};${tg};${tb}m\x1b[38;2;${br};${bgc};${bb}m▄`
+    }
+    lines.push(`${line}${ANSI.reset}${ANSI.bgBlack}`)
+  }
+  return lines
 }
 
 function clearTerminalPureBlack() {
