@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import logo from '../assets/logo.png'
 import { MERCURY_CONFIG } from '../config.js'
 import './landing.css'
 
@@ -8,29 +9,6 @@ interface BurstParticle {
   x: number
   y: number
   color: string
-}
-
-interface FrogFrame {
-  arm: string
-  eyeL: string
-  eyeR: string
-  mouth: string
-  dropY: number
-}
-
-const IDLE_FRAMES: FrogFrame[] = [
-  { arm: '╲', eyeL: '◉', eyeR: '◉', mouth: '╰─╯', dropY: 0 },
-  { arm: '╱', eyeL: '◉', eyeR: '◉', mouth: '╰─╯', dropY: 0 },
-  { arm: '│', eyeL: '─', eyeR: '─', mouth: '╰─╯', dropY: 1 },
-  { arm: '╲', eyeL: '◉', eyeR: '◉', mouth: '╰─╯', dropY: 0 },
-]
-
-const HAPPY_FRAME: FrogFrame = {
-  arm: '╱',
-  eyeL: '^',
-  eyeR: '^',
-  mouth: '╰▽╯',
-  dropY: 0,
 }
 
 const BURST_GLYPHS = [
@@ -45,41 +23,10 @@ const INSTALL_COMMANDS = MERCURY_CONFIG.commands
 const MCP_TOOLS = MERCURY_CONFIG.tools
 const CLI_FLAGS = MERCURY_CONFIG.flags
 
-function TerminalFrog({ frame }: { frame: FrogFrame }) {
-  return (
-    <pre className="terminal-frog-art" aria-hidden="true">
-      <span className="f-green">{'     ▄▄▄▄     ▄▄▄▄     '}</span>
-      <span className="f-silver">{frame.dropY === 0 ? ' ▄ ' : '   '}</span>
-      {'\n'}
-      <span className="f-green">{'    ▐█'}</span>
-      <span className="f-white">{frame.eyeL}</span>
-      <span className="f-green">{' █▌▄▄▄▐█'}</span>
-      <span className="f-white">{frame.eyeR}</span>
-      <span className="f-green">{' █▌   '}</span>
-      <span className="f-silver">{frame.dropY === 0 ? '███' : ' ▄ '}</span>
-      {'\n'}
-      <span className="f-green">{`  ${frame.arm}▝███████████████▘  `}</span>
-      <span className="f-silver">{frame.dropY === 0 ? '▝▀▘' : '███'}</span>
-      {'\n'}
-      <span className="f-green">{'   ▐██ '}</span>
-      <span className="f-pink">{'// '}</span>
-      <span className="f-white">{frame.mouth}</span>
-      <span className="f-pink">{' // '}</span>
-      <span className="f-green">{'██▌  '}</span>
-      <span className="f-silver">{frame.dropY === 1 ? '▝▀▘' : '   '}</span>
-      {'\n'}
-      <span className="f-green">{'    ▝▀▀▀▀▀▀▀▀▀▀▀▀▀▘'}</span>
-      {'\n'}
-      <span className="f-green">{'      ▘▘       ▝▝'}</span>
-    </pre>
-  )
-}
-
 export default function Landing() {
   const [bootPhase, setBootPhase] = useState<'center' | 'glide' | 'open'>('center')
   const [activeOption, setActiveOption] = useState<'server' | 'extension'>('server')
 
-  const [idleFrameIdx, setIdleFrameIdx] = useState(0)
   const [tapCount, setTapCount] = useState(0)
   const [isJumping, setIsJumping] = useState(false)
   const [isMegaJump, setIsMegaJump] = useState(false)
@@ -136,18 +83,14 @@ export default function Landing() {
   }, [tapCount])
 
   useEffect(() => {
-    const timer = window.setInterval(() => {
-      setIdleFrameIdx((idx) => (idx + 1) % IDLE_FRAMES.length)
-    }, 600)
     return () => {
-      window.clearInterval(timer)
       if (jumpTimerRef.current) window.clearTimeout(jumpTimerRef.current)
     }
   }, [])
 
   useEffect(() => {
     if (bootPhase === 'center') {
-      const t = window.setTimeout(() => setBootPhase('glide'), 1050)
+      const t = window.setTimeout(() => setBootPhase('glide'), 850)
       return () => window.clearTimeout(t)
     }
     if (bootPhase === 'glide') {
@@ -204,7 +147,6 @@ export default function Landing() {
   }
 
   const activeCommand = INSTALL_COMMANDS[selectedCmd]
-  const currentFrogFrame = isJumping ? HAPPY_FRAME : IDLE_FRAMES[idleFrameIdx]
 
   return (
     <div className={`cli-page phase-${bootPhase}`}>
@@ -215,8 +157,8 @@ export default function Landing() {
           aria-label="Launching Mercury CLI"
         >
           <div className="splash-logo-anchor">
-            <div className="splash-terminal-box">
-              <TerminalFrog frame={IDLE_FRAMES[idleFrameIdx]} />
+            <div className="splash-frame">
+              <img src={logo} alt="Mercury mascot" className="mascot-img" draggable={false} />
             </div>
             <div className="splash-title">
               mercury<span className="cursor-underscore">_</span>
@@ -260,9 +202,15 @@ export default function Landing() {
                 onClick={triggerFrogJump}
                 aria-label="Tap Mercury frog mascot to jump"
               >
-                <div className="mascot-terminal-card">
-                  <TerminalFrog frame={currentFrogFrame} />
-                </div>
+                <span className="mascot-glow" aria-hidden="true" />
+                <span className="mascot-frame">
+                  <img
+                    src={logo}
+                    alt="Mercury mascot"
+                    className="mascot-img"
+                    draggable={false}
+                  />
+                </span>
 
                 <span className="particle-layer" aria-hidden="true">
                   {particles.map((p) => (
@@ -294,7 +242,6 @@ export default function Landing() {
                 </h1>
                 <span className="brand-badge">v{MERCURY_CONFIG.version} · MIT</span>
               </div>
-              <p className="brand-tagline">your codebase, live for any LLM</p>
             </div>
           </div>
 
@@ -302,10 +249,9 @@ export default function Landing() {
             <div className="about-block">
               <span className="section-kicker">&gt; ABOUT US</span>
               <p className="about-copy">
-                Mercury is a zero-config, zero-storage open-source CLI that turns any local
-                folder into a live workspace for ChatGPT, Claude, Gemini, or any LLM. No cloud
-                database, no auth setup—just live codebase context and real-time colored diffs in
-                your terminal.
+                Mercury is an open-source CLI that turns any local folder into a live workspace
+                for ChatGPT, Claude, Gemini, or any LLM with real-time codebase context and colored
+                diffs in your terminal.
               </p>
             </div>
 
@@ -595,13 +541,13 @@ export default function Landing() {
 
       <footer className="cli-footer">
         <div className="cli-footer-inner">
-          <span>mercury_ · MIT open source · zero storage · zero auth</span>
+          <span>mercury_ · MIT open source</span>
           <button
             type="button"
             className="footer-frog-btn"
             onClick={triggerFrogJump}
           >
-            ^‿^ hop ({tapCount})
+            hop ({tapCount})
           </button>
         </div>
       </footer>

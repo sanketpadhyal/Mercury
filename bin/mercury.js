@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 import http from 'node:http'
 import fs from 'node:fs/promises'
+import fsSync from 'node:fs'
 import path from 'node:path'
+import zlib from 'node:zlib'
 import readline from 'node:readline/promises'
 import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
@@ -14,9 +16,7 @@ const ANSI = {
   dim: '\x1b[2m',
   red: '\x1b[31m',
   green: '\x1b[38;2;126;231;135m',
-  yellow: '\x1b[38;2;253;230;138m',
-  pink: '\x1b[38;2;244;143;177m',
-  silver: '\x1b[38;2;186;205;224m',
+  yellow: '\x1b[33m',
   cyan: '\x1b[38;2;121;192;255m',
   magenta: '\x1b[38;2;210;168;255m',
   white: '\x1b[38;2;230;237;243m',
@@ -24,42 +24,17 @@ const ANSI = {
   clearAll: '\x1b[3J\x1b[2J\x1b[H',
   enterAltScreen: '\x1b[?1049h',
   exitAltScreen: '\x1b[?1049l',
+  syncStart: '\x1b[?2026h',
+  syncEnd: '\x1b[?2026l',
   hideCursor: '\x1b[?25l',
   showCursor: '\x1b[?25h',
 }
 
 const DEFAULT_IGNORES = new Set(['.git', 'node_modules', 'dist', 'build', '.next', '.DS_Store'])
 const BLOCKED_FILES = [/^\.git(\/|$)/, /^\.env($|\.)/i]
-
-const FROG_FRAMES = [
-  { arm: '╲', eyeL: '◉', eyeR: '◉', mouth: '╰─╯', dropY: 0 },
-  { arm: '╱', eyeL: '◉', eyeR: '◉', mouth: '╰─╯', dropY: 0 },
-  { arm: '│', eyeL: '─', eyeR: '─', mouth: '╰─╯', dropY: 1 },
-  { arm: '╱', eyeL: '^', eyeR: '^', mouth: '╰▽╯', dropY: 0 },
-]
-
-function buildFrogSprite(frame) {
-  const G = ANSI.green
-  const P = ANSI.pink
-  const W = ANSI.white
-  const S = ANSI.silver
-  const B = ANSI.bgBlack
-  const R = ANSI.reset
-
-  const drop0 = frame.dropY === 0 ? `${S} ▄ ${B}` : '   '
-  const drop1 = frame.dropY === 0 ? `${S}███${B}` : `${S} ▄ ${B}`
-  const drop2 = frame.dropY === 0 ? `${S}▝▀▘${B}` : `${S}███${B}`
-  const drop3 = frame.dropY === 1 ? `${S}▝▀▘${B}` : '   '
-
-  return [
-    `${B}     ${G}▄▄▄▄     ▄▄▄▄     ${drop0}  ${R}${B}`,
-    `${B}    ${G}▐█${W}${frame.eyeL} ${G}█▌▄▄▄▐█${W}${frame.eyeR} ${G}█▌   ${drop1}  ${R}${B}`,
-    `${B}  ${G}${frame.arm}▝███████████████▘  ${drop2}  ${R}${B}`,
-    `${B}   ${G}▐██ ${P}// ${W}${frame.mouth} ${P}// ${G}██▌  ${drop3}  ${R}${B}`,
-    `${B}    ${G}▝▀▀▀▀▀▀▀▀▀▀▀▀▀▘       ${R}${B}`,
-    `${B}      ${G}▘▘       ▝▝         ${R}${B}`,
-  ]
-}
+const LOGO_PATH = new URL('../src/assets/logo.png', import.meta.url)
+const LOGO_COLS = 28
+const LOGO_ROWS = 13
 
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms))
@@ -70,98 +45,285 @@ function log(icon, color, text) {
   console.log(`${ANSI.bgBlack}${ANSI.dim}${ts}${ANSI.reset}${ANSI.bgBlack} ${color}${icon}${ANSI.reset}${ANSI.bgBlack} ${text}${ANSI.reset}`)
 }
 
+function decodePngRgba(fileUrl) {
+  const buf = fsSync.readFileSync(fileUrl)
+  const width = buf.readUInt32BE(16)
+  const height = buf.readUInt32BE(20)
+  if (buf[24] !== 8 || buf[25] !== 6) {
+    throw new Error('Unsupported PNG format')
+  }
+
+  const idatChunks = []
+  let offset = 8
+  while (offset < buf.length) {
+    const len = buf.readUInt32BE(offset)
+    const type = buf.toString('ascii', offset + 4, offset + 8)
+    if (type === 'IDAT') idatChunks.push(buf.subarray(offset + 8, offset + 8 + len))
+    if (type === 'IEND') break
+    offset += 12 + len
+  }
+
+  const raw = zlib.inflateSync(Buffer.concat(idatChunks))
+  const bpp = 4
+  const stride = width * bpp
+  const out = Buffer.alloc(height * stride)
+
+  const paeth = (a, b, c) => {
+    const p = a + b - c
+    const pa = Math.abs(p - a)
+    const pb = Math.abs(p - b)
+    const pc = Math.abs(p - c)
+    return pa <= pb && pa <= pc ? a : pb <= pc ? b : c
+  }
+
+  let pos = 0
+  for (let y = 0; y < height; y++) {
+    const filter = raw[pos++]
+    const rowStart = y * stride
+    for (let x = 0; x < stride; x++) {
+      const val = raw[pos++]
+      const a = x >= bpp ? out[rowStart + x - bpp] : 0
+      const b = y > 0 ? out[rowStart - stride + x] : 0
+      const c = y > 0 && x >= bpp ? out[rowStart - stride + x - bpp] : 0
+      let decoded = val
+      if (filter === 1) decoded = (val + a) & 0xff
+      else if (filter === 2) decoded = (val + b) & 0xff
+      else if (filter === 3) decoded = (val + ((a + b) >> 1)) & 0xff
+      else if (filter === 4) decoded = (val + paeth(a, b, c)) & 0xff
+      out[rowStart + x] = decoded
+    }
+  }
+
+  return { width, height, data: out }
+}
+
+function renderLogoHalfBlocks(cols = LOGO_COLS, rows = LOGO_ROWS) {
+  try {
+    const img = decodePngRgba(LOGO_PATH)
+    const sw = 120
+    const sh = 112
+    const mask = new Uint8Array(sw * sh)
+    const grid = new Uint8Array(sw * sh * 3)
+
+    let minX = sw
+    let minY = sh
+    let maxX = 0
+    let maxY = 0
+
+    for (let y = 0; y < sh; y++) {
+      for (let x = 0; x < sw; x++) {
+        const sx = Math.min(img.width - 1, Math.floor((x / sw) * img.width))
+        const sy = Math.min(img.height - 1, Math.floor((y / sh) * img.height))
+        const si = (sy * img.width + sx) * 4
+        const di = (y * sw + x) * 3
+        const a = img.data[si + 3] / 255
+        const r = Math.round(img.data[si] * a)
+        const g = Math.round(img.data[si + 1] * a)
+        const b = Math.round(img.data[si + 2] * a)
+        grid[di] = r
+        grid[di + 1] = g
+        grid[di + 2] = b
+        const isTransparent = img.data[si + 3] < 40
+        const isCardWhite = r > 225 && g > 230 && b > 225
+        if (isTransparent || isCardWhite) {
+          mask[y * sw + x] = 1
+        } else {
+          if (x < minX) minX = x
+          if (y < minY) minY = y
+          if (x > maxX) maxX = x
+          if (y > maxY) maxY = y
+        }
+      }
+    }
+
+    const bg = new Uint8Array(sw * sh)
+    const queue = []
+    for (let x = 0; x < sw; x++) {
+      if (mask[x]) { bg[x] = 1; queue.push(x) }
+      const bot = (sh - 1) * sw + x
+      if (mask[bot]) { bg[bot] = 1; queue.push(bot) }
+    }
+    for (let y = 0; y < sh; y++) {
+      const left = y * sw
+      const right = y * sw + (sw - 1)
+      if (mask[left] && !bg[left]) { bg[left] = 1; queue.push(left) }
+      if (mask[right] && !bg[right]) { bg[right] = 1; queue.push(right) }
+    }
+
+    for (let head = 0; head < queue.length; head++) {
+      const idx = queue[head]
+      const x = idx % sw
+      const y = (idx - x) / sw
+      const neighbors = [
+        x > 0 ? idx - 1 : -1,
+        x + 1 < sw ? idx + 1 : -1,
+        y > 0 ? idx - sw : -1,
+        y + 1 < sh ? idx + sw : -1,
+      ]
+      for (const n of neighbors) {
+        if (n >= 0 && !bg[n] && mask[n]) {
+          bg[n] = 1
+          queue.push(n)
+        }
+      }
+    }
+
+    const cropX = Math.max(0, minX - 1)
+    const cropY = Math.max(0, minY - 1)
+    const cropW = Math.max(1, Math.min(sw - cropX, maxX - minX + 3))
+    const cropH = Math.max(1, Math.min(sh - cropY, maxY - minY + 3))
+    const pxHeight = rows * 2
+
+    const sampleBox = (gx, gy) => {
+      const x0 = Math.floor(cropX + (gx / cols) * cropW)
+      const x1 = Math.max(x0 + 1, Math.floor(cropX + ((gx + 1) / cols) * cropW))
+      const y0 = Math.floor(cropY + (gy / pxHeight) * cropH)
+      const y1 = Math.max(y0 + 1, Math.floor(cropY + ((gy + 1) / pxHeight) * cropH))
+
+      let rSum = 0
+      let gSum = 0
+      let bSum = 0
+      let count = 0
+
+      for (let y = y0; y < Math.min(sh, y1); y++) {
+        for (let x = x0; x < Math.min(sw, x1); x++) {
+          const pIdx = y * sw + x
+          if (bg[pIdx]) {
+            count++
+            continue
+          }
+          const di = pIdx * 3
+          let r = grid[di]
+          let g = grid[di + 1]
+          let b = grid[di + 2]
+          if (r < 55 && g < 68 && b < 55) {
+            r = 58
+            g = 80
+            b = 64
+          }
+          rSum += r
+          gSum += g
+          bSum += b
+          count++
+        }
+      }
+
+      if (count === 0) return [0, 0, 0]
+      return [Math.round(rSum / count), Math.round(gSum / count), Math.round(bSum / count)]
+    }
+
+    const lines = []
+    for (let row = 0; row < rows; row++) {
+      let line = ''
+      const topY = row * 2
+      const botY = row * 2 + 1
+      for (let col = 0; col < cols; col++) {
+        const [tr, tg, tb] = sampleBox(col, topY)
+        const [br, bgc, bb] = sampleBox(col, botY)
+        line += `\x1b[38;2;${tr};${tg};${tb}m\x1b[48;2;${br};${bgc};${bb}m▀`
+      }
+      lines.push(`${line}${ANSI.reset}${ANSI.bgBlack}`)
+    }
+    return lines
+  } catch {
+    return [
+      `${ANSI.green}   ╭──────────╮   ${ANSI.reset}`,
+      `${ANSI.green}  │  ◉    ◉  │    ${ANSI.reset}`,
+      `${ANSI.green}  │  ╰────╯  │    ${ANSI.reset}`,
+      `${ANSI.green}   ╰──────────╯   ${ANSI.reset}`,
+    ]
+  }
+}
+
 function clearTerminalPureBlack() {
   const rows = process.stdout.rows || 40
   const cols = process.stdout.columns || 100
   const blank = `${ANSI.bgBlack}${' '.repeat(cols)}${ANSI.reset}`
-  let out = ANSI.bgBlack + ANSI.clearAll
+  let out = ANSI.syncStart + ANSI.bgBlack + ANSI.clearAll
   for (let r = 1; r <= rows; r++) {
     out += `\x1b[${r};1H${blank}`
   }
-  out += '\x1b[H' + ANSI.bgBlack
+  out += '\x1b[H' + ANSI.bgBlack + ANSI.syncEnd
   process.stdout.write(out)
 }
 
-function drawSpriteAt(lines, startRow, startCol, subtitle = '') {
-  clearTerminalPureBlack()
-  let buf = ANSI.bgBlack
-  for (let i = 0; i < lines.length; i++) {
-    const r = Math.max(1, startRow + i)
-    const c = Math.max(1, startCol)
-    buf += `\x1b[${r};${c}H${ANSI.bgBlack}${lines[i]}`
+function moveLogoFrame(logoLines, prev, next, subtitle = '') {
+  let buf = ANSI.syncStart + ANSI.bgBlack
+  const blank = ' '.repeat(LOGO_COLS)
+  if (prev) {
+    for (let i = 0; i < logoLines.length; i++) {
+      buf += `\x1b[${Math.max(1, prev.row + i)};${Math.max(1, prev.col)}H${ANSI.bgBlack}${blank}`
+    }
+    if (prev.hasSub) {
+      buf += `\x1b[${Math.max(1, prev.row + logoLines.length + 1)};${Math.max(1, prev.col)}H${ANSI.bgBlack}${blank}`
+    }
+  }
+  for (let i = 0; i < logoLines.length; i++) {
+    buf += `\x1b[${Math.max(1, next.row + i)};${Math.max(1, next.col)}H${ANSI.bgBlack}${logoLines[i]}`
   }
   if (subtitle) {
-    const sr = Math.max(1, startRow + lines.length + 1)
-    const sc = Math.max(1, startCol + 6)
-    buf += `\x1b[${sr};${sc}H${ANSI.bgBlack}${subtitle}`
+    const subCol = Math.max(1, next.col + Math.floor((LOGO_COLS - 8) / 2))
+    buf += `\x1b[${Math.max(1, next.row + logoLines.length + 1)};${subCol}H${ANSI.bgBlack}${subtitle}`
   }
+  buf += ANSI.syncEnd
   process.stdout.write(buf)
 }
 
-function updateTopLeftFrog(frameIdx) {
-  const lines = buildFrogSprite(FROG_FRAMES[frameIdx % FROG_FRAMES.length])
-  let buf = ANSI.bgBlack
-  for (let i = 0; i < lines.length; i++) {
-    buf += `\x1b[${2 + i};2H${ANSI.bgBlack}${lines[i]}`
-  }
-  process.stdout.write(buf)
-}
-
-async function playSplashToTopLeft() {
+async function playSplashToTopLeft(logoLines) {
   const termRows = process.stdout.rows || 36
   const termCols = process.stdout.columns || 100
-  const spriteWidth = 28
-  const centerRow = Math.max(2, Math.floor((termRows - 8) / 2))
-  const centerCol = Math.max(2, Math.floor((termCols - spriteWidth) / 2))
+  const centerRow = Math.max(2, Math.floor((termRows - logoLines.length - 2) / 2))
+  const centerCol = Math.max(3, Math.floor((termCols - LOGO_COLS) / 2))
   const targetRow = 2
-  const targetCol = 2
-  const brandLine = `${ANSI.bold}${ANSI.white}mercury${ANSI.green}_${ANSI.reset}${ANSI.bgBlack} ${ANSI.dim}· live codebase bridge${ANSI.reset}`
+  const targetCol = 3
+  const title = `${ANSI.bold}${ANSI.white}mercury${ANSI.green}_${ANSI.reset}${ANSI.bgBlack}`
 
   process.stdout.write(ANSI.enterAltScreen + ANSI.hideCursor)
   clearTerminalPureBlack()
 
-  drawSpriteAt(buildFrogSprite(FROG_FRAMES[0]), centerRow, centerCol, brandLine)
-  await sleep(260)
-  drawSpriteAt(buildFrogSprite(FROG_FRAMES[1]), centerRow, centerCol, brandLine)
-  await sleep(260)
-  drawSpriteAt(buildFrogSprite(FROG_FRAMES[3]), Math.max(1, centerRow - 1), centerCol, brandLine)
-  await sleep(170)
-  drawSpriteAt(buildFrogSprite(FROG_FRAMES[0]), centerRow, centerCol, brandLine)
-  await sleep(220)
+  let prev = null
+  const show = (row, col, sub) => {
+    const next = { row, col, hasSub: Boolean(sub) }
+    moveLogoFrame(logoLines, prev, next, sub)
+    prev = next
+  }
 
-  const steps = 9
+  show(centerRow, centerCol, title)
+  await sleep(360)
+  show(Math.max(1, centerRow - 1), centerCol, title)
+  await sleep(120)
+  show(centerRow, centerCol, title)
+  await sleep(280)
+
+  const steps = 8
   for (let s = 1; s <= steps; s++) {
     const t = s / steps
     const ease = 1 - Math.pow(1 - t, 3)
     const r = Math.round(centerRow + (targetRow - centerRow) * ease)
     const c = Math.round(centerCol + (targetCol - centerCol) * ease)
-    const frame = FROG_FRAMES[s % 2]
-    drawSpriteAt(buildFrogSprite(frame), r, c, s < 4 ? brandLine : '')
-    await sleep(48)
+    show(r, c, s < 3 ? title : '')
+    await sleep(42)
   }
 }
 
-function renderHomeMenu(frameIdx, selectedIdx, subview) {
-  clearTerminalPureBlack()
-  let buf = ANSI.bgBlack
-  const sprite = buildFrogSprite(FROG_FRAMES[frameIdx % FROG_FRAMES.length])
-
-  for (let i = 0; i < sprite.length; i++) {
-    buf += `\x1b[${2 + i};2H${ANSI.bgBlack}${sprite[i]}`
+function renderHomeMenu(logoLines, selectedIdx, subview) {
+  let buf = ANSI.syncStart + ANSI.bgBlack
+  const rows = process.stdout.rows || 40
+  const cols = process.stdout.columns || 100
+  const blank = `${ANSI.bgBlack}${' '.repeat(cols)}${ANSI.reset}`
+  for (let r = 1; r <= rows; r++) {
+    buf += `\x1b[${r};1H${blank}`
   }
 
-  const headerInfo = [
-    `${ANSI.bold}${ANSI.white}mercury${ANSI.green}_${ANSI.reset}${ANSI.bgBlack} ${ANSI.dim}v${MERCURY_CONFIG.version}${ANSI.reset}`,
-    `${ANSI.dim}your codebase, live for any LLM${ANSI.reset}`,
-    `${ANSI.green}●${ANSI.reset}${ANSI.bgBlack} ${ANSI.white}zero storage · zero auth · 100% local${ANSI.reset}`,
-    `${ANSI.dim}Use ↑/↓ + Enter or press 1–4${ANSI.reset}`,
-  ]
-
-  for (let i = 0; i < headerInfo.length; i++) {
-    buf += `\x1b[${3 + i};32H${ANSI.bgBlack}${headerInfo[i]}`
+  for (let i = 0; i < logoLines.length; i++) {
+    buf += `\x1b[${2 + i};3H${ANSI.bgBlack}${logoLines[i]}`
   }
 
-  let row = 10
+  const infoCol = 3 + LOGO_COLS + 4
+  buf += `\x1b[4;${infoCol}H${ANSI.bgBlack}${ANSI.bold}${ANSI.white}mercury${ANSI.green}_${ANSI.reset}${ANSI.bgBlack} ${ANSI.dim}v${MERCURY_CONFIG.version}${ANSI.reset}`
+  buf += `\x1b[6;${infoCol}H${ANSI.bgBlack}${ANSI.dim}Use ↑/↓ + Enter or press 1–4${ANSI.reset}`
+
+  let row = 2 + logoLines.length + 2
   buf += `\x1b[${row};3H${ANSI.bgBlack}${ANSI.cyan}${ANSI.bold}ABOUT US${ANSI.reset}${ANSI.bgBlack}`
   row++
   buf += `\x1b[${row};3H${ANSI.bgBlack}${ANSI.white}Mercury is an open-source CLI that connects your local codebase to ChatGPT${ANSI.reset}`
@@ -181,6 +343,7 @@ function renderHomeMenu(frameIdx, selectedIdx, subview) {
     buf += `\x1b[${row};3H${ANSI.bgBlack}${ANSI.white}4. Start Mercury Server and chat normally in ChatGPT / Gemini / Claude${ANSI.reset}`
     row += 2
     buf += `\x1b[${row};3H${ANSI.bgBlack}${ANSI.dim}Press Enter or Esc to return to options...${ANSI.reset}`
+    buf += ANSI.syncEnd
     process.stdout.write(buf)
     return
   }
@@ -203,14 +366,14 @@ function renderHomeMenu(frameIdx, selectedIdx, subview) {
     buf += `\x1b[${row + i};3H${ANSI.bgBlack}${prefix}${title}${hint}`
   }
 
+  buf += ANSI.syncEnd
   process.stdout.write(buf)
 }
 
-function promptInteractiveMenu() {
+function promptInteractiveMenu(logoLines) {
   return new Promise((resolve) => {
     let selected = 0
     let subview = 'menu'
-    let frameIdx = 0
 
     if (process.stdin.isTTY) {
       process.stdin.setRawMode(true)
@@ -218,15 +381,9 @@ function promptInteractiveMenu() {
     process.stdin.resume()
     process.stdin.setEncoding('utf8')
 
-    renderHomeMenu(frameIdx, selected, subview)
-
-    const animTimer = setInterval(() => {
-      frameIdx = (frameIdx + 1) % FROG_FRAMES.length
-      updateTopLeftFrog(frameIdx)
-    }, 520)
+    renderHomeMenu(logoLines, selected, subview)
 
     const finish = (choice) => {
-      clearInterval(animTimer)
       process.stdin.off('data', onData)
       if (process.stdin.isTTY) {
         process.stdin.setRawMode(false)
@@ -244,24 +401,24 @@ function promptInteractiveMenu() {
       if (subview === 'extension') {
         if (key === '\r' || key === '\n' || key === '\u001b') {
           subview = 'menu'
-          renderHomeMenu(frameIdx, selected, subview)
+          renderHomeMenu(logoLines, selected, subview)
         }
         return
       }
 
       if (key === '\u001b[A' || key === 'k') {
         selected = (selected + 3) % 4
-        renderHomeMenu(frameIdx, selected, subview)
+        renderHomeMenu(logoLines, selected, subview)
       } else if (key === '\u001b[B' || key === 'j') {
         selected = (selected + 1) % 4
-        renderHomeMenu(frameIdx, selected, subview)
+        renderHomeMenu(logoLines, selected, subview)
       } else if (key === '1') {
         finish('start')
       } else if (key === '2') {
         finish('review')
       } else if (key === '3') {
         subview = 'extension'
-        renderHomeMenu(frameIdx, selected, subview)
+        renderHomeMenu(logoLines, selected, subview)
       } else if (key === '4') {
         finish('exit')
       } else if (key === '\r' || key === '\n') {
@@ -269,7 +426,7 @@ function promptInteractiveMenu() {
         else if (selected === 1) finish('review')
         else if (selected === 2) {
           subview = 'extension'
-          renderHomeMenu(frameIdx, selected, subview)
+          renderHomeMenu(logoLines, selected, subview)
         } else finish('exit')
       }
     }
@@ -278,37 +435,31 @@ function promptInteractiveMenu() {
   })
 }
 
-function renderServerHeader({ rootDir, localUrl, reviewMode, publicUrl }) {
+function renderServerHeader(logoLines, { rootDir, localUrl, reviewMode, publicUrl }) {
   clearTerminalPureBlack()
-  let buf = ANSI.bgBlack
-  const sprite = buildFrogSprite({
-    arm: '╱',
-    eyeL: '^',
-    eyeR: '^',
-    mouth: '╰▽╯',
-    dropY: 0,
-  })
+  let buf = ANSI.syncStart + ANSI.bgBlack
 
-  for (let i = 0; i < sprite.length; i++) {
-    buf += `\x1b[${2 + i};2H${ANSI.bgBlack}${sprite[i]}`
+  for (let i = 0; i < logoLines.length; i++) {
+    buf += `\x1b[${2 + i};3H${ANSI.bgBlack}${logoLines[i]}`
   }
 
+  const infoCol = 3 + LOGO_COLS + 4
   const infoLines = [
     `${ANSI.bold}${ANSI.white}mercury${ANSI.green}_${ANSI.reset}${ANSI.bgBlack} ${ANSI.dim}v${MERCURY_CONFIG.version}${ANSI.reset}`,
+    '',
     `${ANSI.dim}workspace:${ANSI.reset}${ANSI.bgBlack} ${ANSI.white}${rootDir}${ANSI.reset}`,
     `${ANSI.dim}mode:${ANSI.reset}${ANSI.bgBlack}      ${reviewMode ? `${ANSI.yellow}review [y/N]${ANSI.reset}` : `${ANSI.green}auto-apply${ANSI.reset}`}`,
     `${ANSI.dim}local mcp:${ANSI.reset}${ANSI.bgBlack} ${ANSI.cyan}${localUrl}${ANSI.reset}`,
-    publicUrl
-      ? `${ANSI.dim}live link:${ANSI.reset}${ANSI.bgBlack} ${ANSI.green}${ANSI.bold}${publicUrl}${ANSI.reset}`
-      : `${ANSI.dim}storage:${ANSI.reset}${ANSI.bgBlack}   ${ANSI.green}none · zero auth · 100% local${ANSI.reset}`,
+    publicUrl ? `${ANSI.dim}live link:${ANSI.reset}${ANSI.bgBlack} ${ANSI.green}${ANSI.bold}${publicUrl}${ANSI.reset}` : '',
+    '',
     `${ANSI.dim}Waiting for LLM activity... (Ctrl+C to stop)${ANSI.reset}`,
-  ]
+  ].filter((line, idx) => idx !== 5 || Boolean(line))
 
   for (let i = 0; i < infoLines.length; i++) {
-    buf += `\x1b[${2 + i};32H${ANSI.bgBlack}${infoLines[i]}\x1b[K`
+    buf += `\x1b[${3 + i};${infoCol}H${ANSI.bgBlack}${infoLines[i]}\x1b[K`
   }
 
-  buf += `\x1b[10;1H${ANSI.bgBlack}`
+  buf += `\x1b[${2 + logoLines.length + 2};1H${ANSI.bgBlack}${ANSI.syncEnd}`
   process.stdout.write(buf)
 }
 
@@ -668,7 +819,7 @@ function readJson(req) {
   })
 }
 
-async function startServer({ rootDir, port, reviewMode, noTunnel }) {
+async function startServer({ rootDir, port, reviewMode, noTunnel, logoLines }) {
   const localUrl = `http://127.0.0.1:${port}${MERCURY_CONFIG.mcpPath}`
 
   const server = http.createServer(async (req, res) => {
@@ -751,7 +902,7 @@ async function startServer({ rootDir, port, reviewMode, noTunnel }) {
   process.on('SIGINT', shutdown)
   process.on('SIGTERM', shutdown)
 
-  renderServerHeader({ rootDir, localUrl, reviewMode })
+  renderServerHeader(logoLines, { rootDir, localUrl, reviewMode })
 
   if (noTunnel) return
 
@@ -791,6 +942,7 @@ async function startServer({ rootDir, port, reviewMode, noTunnel }) {
 async function main() {
   const args = parseArgs(process.argv.slice(2))
   const rootDir = path.resolve(args.dir)
+  const logoLines = renderLogoHalfBlocks(LOGO_COLS, LOGO_ROWS)
   const isTty = Boolean(process.stdout.isTTY)
 
   const cleanupTty = () => {
@@ -801,7 +953,7 @@ async function main() {
 
   if (!isTty || args.startDirect) {
     if (isTty) {
-      await playSplashToTopLeft()
+      await playSplashToTopLeft(logoLines)
       process.stdout.write(ANSI.showCursor)
     }
     await startServer({
@@ -809,12 +961,13 @@ async function main() {
       port: args.port,
       reviewMode: args.review,
       noTunnel: args.noTunnel,
+      logoLines,
     })
     return
   }
 
-  await playSplashToTopLeft()
-  const choice = await promptInteractiveMenu()
+  await playSplashToTopLeft(logoLines)
+  const choice = await promptInteractiveMenu(logoLines)
 
   if (choice === 'exit') {
     cleanupTty()
@@ -827,6 +980,7 @@ async function main() {
     port: args.port,
     reviewMode: choice === 'review' || args.review,
     noTunnel: args.noTunnel,
+    logoLines,
   })
 }
 

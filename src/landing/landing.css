@@ -59,33 +59,16 @@
   opacity: 0.9;
 }
 
-.splash-terminal-box {
-  padding: 16px 20px;
-  border-radius: 14px;
-  border: 1px solid #1e2d22;
+.splash-frame {
+  position: relative;
+  width: 168px;
+  height: 156px;
+  border-radius: 20px;
+  overflow: hidden;
+  border: 1.5px solid #263329;
   background: #000000;
-  box-shadow: 0 0 42px rgba(126, 231, 135, 0.14);
+  box-shadow: 0 0 42px rgba(126, 231, 135, 0.16);
 }
-
-.terminal-frog-art {
-  margin: 0;
-  font-family: inherit;
-  font-size: 13px;
-  line-height: 1.25;
-  white-space: pre;
-  user-select: none;
-  text-align: left;
-}
-
-.splash-terminal-box .terminal-frog-art {
-  font-size: 16px;
-}
-
-.f-green { color: #7ee787; }
-.f-white { color: #ffffff; }
-.f-pink { color: #f48fb1; }
-.f-silver { color: #bacde0; }
-.f-say { color: #fde68a; font-weight: 700; }
 
 .splash-title {
   font-size: 24px;
@@ -243,12 +226,12 @@
   transform-origin: center bottom;
 }
 
-.mascot-button:hover .mascot-terminal-card {
+.mascot-button:hover .mascot-frame {
   border-color: rgba(126, 231, 135, 0.65);
-  box-shadow: 0 0 26px rgba(126, 231, 135, 0.18);
+  box-shadow: 0 0 26px rgba(126, 231, 135, 0.22);
 }
 
-.mascot-button:focus-visible .mascot-terminal-card {
+.mascot-button:focus-visible .mascot-frame {
   outline: 2px solid #7ee787;
   outline-offset: 4px;
 }
@@ -261,13 +244,36 @@
   animation: frogMegaJump 0.68s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
-.mascot-terminal-card {
-  padding: 10px 14px;
-  border-radius: 12px;
-  border: 1px solid #1e2a21;
+.mascot-glow {
+  position: absolute;
+  inset: -8px;
+  border-radius: 22px;
+  background: radial-gradient(
+    circle,
+    rgba(126, 231, 135, 0.14) 0%,
+    rgba(126, 231, 135, 0) 70%
+  );
+  pointer-events: none;
+}
+
+.mascot-frame {
+  position: relative;
+  display: block;
+  width: 112px;
+  height: 104px;
+  border-radius: 16px;
+  overflow: hidden;
+  border: 1.5px solid #263329;
   background: #000000;
   transition: border-color 0.2s ease, box-shadow 0.2s ease;
-  box-shadow: 0 8px 24px rgba(126, 231, 135, 0.09);
+  box-shadow: 0 8px 24px rgba(126, 231, 135, 0.12);
+}
+
+.mascot-img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
 }
 
 .particle-layer {
