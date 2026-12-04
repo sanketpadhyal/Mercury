@@ -33,8 +33,42 @@ const ANSI = {
 const DEFAULT_IGNORES = new Set(['.git', 'node_modules', 'dist', 'build', '.next', '.DS_Store'])
 const BLOCKED_FILES = [/^\.git(\/|$)/, /^\.env($|\.)/i]
 const LOGO_PATH = new URL('../src/assets/logo.png', import.meta.url)
-const LOGO_COLS = 18
-const LOGO_ROWS = 8
+
+function getTerminalSize() {
+  return {
+    rows: Math.max(12, process.stdout.rows || 24),
+    cols: Math.max(40, process.stdout.columns || 80),
+  }
+}
+
+function getLogoSize(termRows, termCols) {
+  if (termRows <= 16 || termCols < 56) return { cols: 12, rows: 5 }
+  if (termRows <= 24 || termCols < 88) return { cols: 16, rows: 7 }
+  return { cols: 22, rows: 10 }
+}
+
+function wrapText(text, maxWidth) {
+  const words = text.split(/\s+/)
+  const lines = []
+  let current = ''
+  for (const w of words) {
+    if (!current) {
+      current = w
+    } else if (current.length + 1 + w.length <= maxWidth) {
+      current += ' ' + w
+    } else {
+      lines.push(current)
+      current = w
+    }
+  }
+  if (current) lines.push(current)
+  return lines
+}
+
+function fitLine(text, maxLen) {
+  if (maxLen <= 0) return ''
+  return text.length > maxLen ? text.slice(0, Math.max(0, maxLen - 1)) + '…' : text
+}
 
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms))
@@ -97,7 +131,7 @@ function decodePngRgba(fileUrl) {
   return { width, height, data: out }
 }
 
-function renderLogoHalfBlocks(cols = LOGO_COLS, rows = LOGO_ROWS) {
+function renderLogoHalfBlocks(cols, rows) {
   try {
     const img = decodePngRgba(LOGO_PATH)
     const sw = 120
@@ -180,21 +214,38 @@ function renderLogoHalfBlocks(cols = LOGO_COLS, rows = LOGO_ROWS) {
       const y0 = Math.floor(cropY + (gy / pxHeight) * cropH)
       const y1 = Math.max(y0 + 1, Math.floor(cropY + ((gy + 1) / pxHeight) * cropH))
 
-      const cx = Math.min(sw - 1, Math.floor((x0 + x1) / 2))
-      const cy = Math.min(sh - 1, Math.floor((y0 + y1) / 2))
-      const pIdx = cy * sw + cx
-      if (bg[pIdx]) return [0, 0, 0]
-
-      const di = pIdx * 3
-      let r = grid[di]
-      let g = grid[di + 1]
-      let b = grid[di + 2]
-      if (r < 55 && g < 68 && b < 55) {
-        r = 58
-        g = 80
-        b = 64
+      const fg = []
+      let total = 0
+      for (let y = y0; y < Math.min(sh, y1); y++) {
+        for (let x = x0; x < Math.min(sw, x1); x++) {
+          total++
+          const pIdx = y * sw + x
+          if (bg[pIdx]) continue
+          const di = pIdx * 3
+          fg.push([grid[di], grid[di + 1], grid[di + 2]])
+        }
       }
-      return [r, g, b]
+
+      if (fg.length < total * 0.35) return [0, 0, 0]
+
+      const pink = fg.filter(([r, g]) => r > 190 && g < 165)
+      if (pink.length >= fg.length * 0.22) return [236, 132, 148]
+
+      const white = fg.filter(([r, g, b]) => r > 220 && g > 220 && b > 220)
+      if (white.length >= fg.length * 0.35) return [250, 252, 250]
+
+      const dark = fg.filter(([r, g, b]) => r < 70 && g < 80 && b < 70)
+      if (dark.length >= fg.length * 0.3) return [36, 50, 38]
+
+      let rs = 0
+      let gs = 0
+      let bs = 0
+      for (const [r, g, b] of fg) {
+        rs += r
+        gs += g
+        bs += b
+      }
+      return [Math.round(rs / fg.length), Math.round(gs / fg.length), Math.round(bs / fg.length)]
     }
 
     const lines = []
@@ -221,8 +272,7 @@ function renderLogoHalfBlocks(cols = LOGO_COLS, rows = LOGO_ROWS) {
 }
 
 function clearTerminalPureBlack() {
-  const rows = process.stdout.rows || 40
-  const cols = process.stdout.columns || 100
+  const { rows, cols } = getTerminalSize()
   const blank = `${ANSI.bgBlack}${' '.repeat(cols)}${ANSI.reset}`
   let out = ANSI.syncStart + ANSI.bgBlack + ANSI.clearAll
   for (let r = 1; r <= rows; r++) {
@@ -232,9 +282,9 @@ function clearTerminalPureBlack() {
   process.stdout.write(out)
 }
 
-function moveLogoFrame(logoLines, prev, next, subtitle = '') {
+function moveLogoFrame(logoLines, logoCols, prev, next, subtitle = '') {
   let buf = ANSI.syncStart + ANSI.bgBlack
-  const blank = ' '.repeat(LOGO_COLS)
+  const blank = ' '.repeat(logoCols)
   if (prev) {
     for (let i = 0; i < logoLines.length; i++) {
       buf += `\x1b[${Math.max(1, prev.row + i)};${Math.max(1, prev.col)}H${ANSI.bgBlack}${blank}`
@@ -247,18 +297,19 @@ function moveLogoFrame(logoLines, prev, next, subtitle = '') {
     buf += `\x1b[${Math.max(1, next.row + i)};${Math.max(1, next.col)}H${ANSI.bgBlack}${logoLines[i]}`
   }
   if (subtitle) {
-    const subCol = Math.max(1, next.col + Math.floor((LOGO_COLS - 8) / 2))
+    const subCol = Math.max(1, next.col + Math.max(0, Math.floor((logoCols - 8) / 2)))
     buf += `\x1b[${Math.max(1, next.row + logoLines.length + 1)};${subCol}H${ANSI.bgBlack}${subtitle}`
   }
   buf += ANSI.syncEnd
   process.stdout.write(buf)
 }
 
-async function playSplashToTopLeft(logoLines) {
-  const termRows = process.stdout.rows || 36
-  const termCols = process.stdout.columns || 100
+async function playSplashToTopLeft() {
+  const { rows: termRows, cols: termCols } = getTerminalSize()
+  const { cols: logoCols, rows: logoRows } = getLogoSize(termRows, termCols)
+  const logoLines = renderLogoHalfBlocks(logoCols, logoRows)
   const centerRow = Math.max(2, Math.floor((termRows - logoLines.length - 2) / 2))
-  const centerCol = Math.max(3, Math.floor((termCols - LOGO_COLS) / 2))
+  const centerCol = Math.max(3, Math.floor((termCols - logoCols) / 2))
   const targetRow = 2
   const targetCol = 3
   const title = `${ANSI.bold}${ANSI.white}mercury${ANSI.green}_${ANSI.reset}${ANSI.bgBlack}`
@@ -269,16 +320,16 @@ async function playSplashToTopLeft(logoLines) {
   let prev = null
   const show = (row, col, sub) => {
     const next = { row, col, hasSub: Boolean(sub) }
-    moveLogoFrame(logoLines, prev, next, sub)
+    moveLogoFrame(logoLines, logoCols, prev, next, sub)
     prev = next
   }
 
   show(centerRow, centerCol, title)
-  await sleep(360)
+  await sleep(340)
   show(Math.max(1, centerRow - 1), centerCol, title)
-  await sleep(120)
+  await sleep(110)
   show(centerRow, centerCol, title)
-  await sleep(280)
+  await sleep(240)
 
   const steps = 8
   for (let s = 1; s <= steps; s++) {
@@ -287,75 +338,109 @@ async function playSplashToTopLeft(logoLines) {
     const r = Math.round(centerRow + (targetRow - centerRow) * ease)
     const c = Math.round(centerCol + (targetCol - centerCol) * ease)
     show(r, c, s < 3 ? title : '')
-    await sleep(42)
+    await sleep(40)
   }
 }
 
-function renderHomeMenu(logoLines, selectedIdx, subview) {
+function renderHomeMenu(selectedIdx, subview) {
+  const { rows: termRows, cols: termCols } = getTerminalSize()
+  const { cols: logoCols, rows: logoRows } = getLogoSize(termRows, termCols)
+  const logoLines = renderLogoHalfBlocks(logoCols, logoRows)
+
   let buf = ANSI.syncStart + ANSI.bgBlack
-  const rows = process.stdout.rows || 40
-  const cols = process.stdout.columns || 100
-  const blank = `${ANSI.bgBlack}${' '.repeat(cols)}${ANSI.reset}`
-  for (let r = 1; r <= rows; r++) {
+  const blank = `${ANSI.bgBlack}${' '.repeat(termCols)}${ANSI.reset}`
+  for (let r = 1; r <= termRows; r++) {
     buf += `\x1b[${r};1H${blank}`
   }
 
+  const compact = termRows <= 20
+  const startRow = compact ? 1 : 2
   for (let i = 0; i < logoLines.length; i++) {
-    buf += `\x1b[${2 + i};3H${ANSI.bgBlack}${logoLines[i]}`
+    if (startRow + i <= termRows) {
+      buf += `\x1b[${startRow + i};3H${ANSI.bgBlack}${logoLines[i]}`
+    }
   }
 
-  const infoCol = 3 + LOGO_COLS + 3
-  buf += `\x1b[4;${infoCol}H${ANSI.bgBlack}${ANSI.bold}${ANSI.white}mercury${ANSI.green}_${ANSI.reset}${ANSI.bgBlack} ${ANSI.dim}v${MERCURY_CONFIG.version}${ANSI.reset}`
-  buf += `\x1b[6;${infoCol}H${ANSI.bgBlack}${ANSI.dim}Use ↑/↓ + Enter or press 1–4${ANSI.reset}`
+  const infoCol = 3 + logoCols + 3
+  const rightAvail = Math.max(16, termCols - infoCol - 1)
+  const titleRow = startRow + Math.max(0, Math.floor(logoRows / 2) - 1)
+  buf += `\x1b[${titleRow};${infoCol}H${ANSI.bgBlack}${ANSI.bold}${ANSI.white}mercury${ANSI.green}_${ANSI.reset}${ANSI.bgBlack} ${ANSI.dim}v${MERCURY_CONFIG.version}${ANSI.reset}`
+  if (titleRow + 2 <= termRows) {
+    buf += `\x1b[${titleRow + 2};${infoCol}H${ANSI.bgBlack}${ANSI.dim}${fitLine('↑/↓ + Enter or press 1–4', rightAvail)}${ANSI.reset}`
+  }
 
-  let row = 2 + logoLines.length + 1
-  buf += `\x1b[${row};3H${ANSI.bgBlack}${ANSI.cyan}${ANSI.bold}ABOUT US${ANSI.reset}${ANSI.bgBlack}`
-  row++
-  buf += `\x1b[${row};3H${ANSI.bgBlack}${ANSI.white}Mercury is an open-source CLI that connects your local codebase to ChatGPT${ANSI.reset}`
-  row++
-  buf += `\x1b[${row};3H${ANSI.bgBlack}${ANSI.white}or any LLM with real-time context and live colored diffs in your terminal.${ANSI.reset}`
-  row += 2
+  let row = startRow + logoLines.length + (compact ? 1 : 2)
+  const textWidth = Math.max(24, termCols - 5)
 
   if (subview === 'extension') {
-    buf += `\x1b[${row};3H${ANSI.bgBlack}${ANSI.green}${ANSI.bold}DOWNLOAD EXTENSION (Chrome / Chromium)${ANSI.reset}${ANSI.bgBlack}`
-    row += 2
-    buf += `\x1b[${row};3H${ANSI.bgBlack}${ANSI.white}1. Clone or pull: ${ANSI.cyan}https://github.com/sanketpadhyal/Mercury${ANSI.reset}`
-    row++
-    buf += `\x1b[${row};3H${ANSI.bgBlack}${ANSI.white}2. Open ${ANSI.cyan}chrome://extensions${ANSI.white} and enable Developer Mode${ANSI.reset}`
-    row++
-    buf += `\x1b[${row};3H${ANSI.bgBlack}${ANSI.white}3. Click "Load unpacked" and select the Mercury extension folder${ANSI.reset}`
-    row++
-    buf += `\x1b[${row};3H${ANSI.bgBlack}${ANSI.white}4. Start Mercury Server and chat normally in ChatGPT / Gemini / Claude${ANSI.reset}`
-    row += 2
-    buf += `\x1b[${row};3H${ANSI.bgBlack}${ANSI.dim}Press Enter or Esc to return to options...${ANSI.reset}`
+    const extLines = [
+      `${ANSI.green}${ANSI.bold}DOWNLOAD EXTENSION (Chrome / Chromium)${ANSI.reset}`,
+      `${ANSI.white}${fitLine('1. Clone: https://github.com/sanketpadhyal/Mercury', textWidth)}${ANSI.reset}`,
+      `${ANSI.white}${fitLine('2. Open chrome://extensions & enable Developer Mode', textWidth)}${ANSI.reset}`,
+      `${ANSI.white}${fitLine('3. Click "Load unpacked" -> select extension folder', textWidth)}${ANSI.reset}`,
+      `${ANSI.white}${fitLine('4. Start Mercury Server and open ChatGPT / Gemini / Claude', textWidth)}${ANSI.reset}`,
+      `${ANSI.dim}${fitLine('Press Enter or Esc to return...', textWidth)}${ANSI.reset}`,
+    ]
+    for (const line of extLines) {
+      if (row > termRows) break
+      buf += `\x1b[${row};3H${ANSI.bgBlack}${line}`
+      row++
+    }
     buf += ANSI.syncEnd
     process.stdout.write(buf)
     return
   }
 
-  buf += `\x1b[${row};3H${ANSI.bgBlack}${ANSI.cyan}${ANSI.bold}OPTIONS${ANSI.reset}${ANSI.bgBlack}`
-  row++
+  const aboutText =
+    'Mercury is an open-source CLI that connects your local codebase to ChatGPT or any LLM with real-time context and live colored diffs in your terminal.'
+  const aboutLines = wrapText(aboutText, textWidth)
+  const neededRowsForOptions = 6
+  const maxAboutLines = Math.max(1, termRows - row - neededRowsForOptions)
+
+  if (row <= termRows - neededRowsForOptions) {
+    buf += `\x1b[${row};3H${ANSI.bgBlack}${ANSI.cyan}${ANSI.bold}ABOUT US${ANSI.reset}${ANSI.bgBlack}`
+    row++
+    for (const line of aboutLines.slice(0, maxAboutLines)) {
+      if (row > termRows - neededRowsForOptions) break
+      buf += `\x1b[${row};3H${ANSI.bgBlack}${ANSI.white}${line}${ANSI.reset}`
+      row++
+    }
+    if (!compact && row <= termRows - neededRowsForOptions) {
+      row++
+    }
+  }
+
+  if (row <= termRows) {
+    buf += `\x1b[${row};3H${ANSI.bgBlack}${ANSI.cyan}${ANSI.bold}OPTIONS${ANSI.reset}${ANSI.bgBlack}`
+    row++
+  }
 
   const options = [
-    { label: 'Start Server', hint: 'start local MCP & HTTP bridge (auto-apply)' },
-    { label: 'Start Server (--review)', hint: 'confirm [y/N] before applying edits' },
-    { label: 'Download Extension', hint: 'connect normal ChatGPT / Gemini / Claude web UI' },
+    { label: 'Start Server', hint: 'local MCP & HTTP bridge (auto-apply)' },
+    { label: 'Start Server (--review)', hint: 'confirm [y/N] before edits' },
+    { label: 'Download Extension', hint: 'connect ChatGPT / Gemini / Claude web' },
     { label: 'Exit', hint: 'quit mercury' },
   ]
 
   for (let i = 0; i < options.length; i++) {
+    if (row > termRows) break
     const active = i === selectedIdx
+    const prefixPlain = active ? '› ' : '  '
+    const labelPlain = `[${i + 1}] ${options[i].label}`
+    const hintPlain = ` — ${options[i].hint}`
     const prefix = active ? `${ANSI.green}${ANSI.bold}› ` : `${ANSI.dim}  `
-    const title = active ? `${ANSI.green}${ANSI.bold}[${i + 1}] ${options[i].label}` : `${ANSI.white}[${i + 1}] ${options[i].label}`
-    const hint = `${ANSI.dim} — ${options[i].hint}${ANSI.reset}`
-    buf += `\x1b[${row + i};3H${ANSI.bgBlack}${prefix}${title}${hint}`
+    const title = active ? `${ANSI.green}${ANSI.bold}${labelPlain}` : `${ANSI.white}${labelPlain}`
+    const remaining = termCols - 4 - prefixPlain.length - labelPlain.length
+    const hint = remaining > 10 ? `${ANSI.dim}${fitLine(hintPlain, remaining)}${ANSI.reset}` : ANSI.reset
+    buf += `\x1b[${row};3H${ANSI.bgBlack}${prefix}${title}${hint}`
+    row++
   }
 
   buf += ANSI.syncEnd
   process.stdout.write(buf)
 }
 
-function promptInteractiveMenu(logoLines) {
+function promptInteractiveMenu() {
   return new Promise((resolve) => {
     let selected = 0
     let subview = 'menu'
@@ -366,9 +451,15 @@ function promptInteractiveMenu(logoLines) {
     process.stdin.resume()
     process.stdin.setEncoding('utf8')
 
-    renderHomeMenu(logoLines, selected, subview)
+    renderHomeMenu(selected, subview)
+
+    const onResize = () => {
+      renderHomeMenu(selected, subview)
+    }
+    process.stdout.on('resize', onResize)
 
     const finish = (choice) => {
+      process.stdout.off('resize', onResize)
       process.stdin.off('data', onData)
       if (process.stdin.isTTY) {
         process.stdin.setRawMode(false)
@@ -386,24 +477,24 @@ function promptInteractiveMenu(logoLines) {
       if (subview === 'extension') {
         if (key === '\r' || key === '\n' || key === '\u001b') {
           subview = 'menu'
-          renderHomeMenu(logoLines, selected, subview)
+          renderHomeMenu(selected, subview)
         }
         return
       }
 
       if (key === '\u001b[A' || key === 'k') {
         selected = (selected + 3) % 4
-        renderHomeMenu(logoLines, selected, subview)
+        renderHomeMenu(selected, subview)
       } else if (key === '\u001b[B' || key === 'j') {
         selected = (selected + 1) % 4
-        renderHomeMenu(logoLines, selected, subview)
+        renderHomeMenu(selected, subview)
       } else if (key === '1') {
         finish('start')
       } else if (key === '2') {
         finish('review')
       } else if (key === '3') {
         subview = 'extension'
-        renderHomeMenu(logoLines, selected, subview)
+        renderHomeMenu(selected, subview)
       } else if (key === '4') {
         finish('exit')
       } else if (key === '\r' || key === '\n') {
@@ -411,7 +502,7 @@ function promptInteractiveMenu(logoLines) {
         else if (selected === 1) finish('review')
         else if (selected === 2) {
           subview = 'extension'
-          renderHomeMenu(logoLines, selected, subview)
+          renderHomeMenu(selected, subview)
         } else finish('exit')
       }
     }
@@ -420,29 +511,38 @@ function promptInteractiveMenu(logoLines) {
   })
 }
 
-function renderServerHeader(logoLines, { rootDir, localUrl, reviewMode, publicUrl }) {
+function renderServerHeader({ rootDir, localUrl, reviewMode, publicUrl }) {
   clearTerminalPureBlack()
-  let buf = ANSI.syncStart + ANSI.bgBlack
+  const { rows: termRows, cols: termCols } = getTerminalSize()
+  const { cols: logoCols, rows: logoRows } = getLogoSize(termRows, termCols)
+  const logoLines = renderLogoHalfBlocks(logoCols, logoRows)
 
+  let buf = ANSI.syncStart + ANSI.bgBlack
   for (let i = 0; i < logoLines.length; i++) {
-    buf += `\x1b[${2 + i};3H${ANSI.bgBlack}${logoLines[i]}`
+    if (2 + i <= termRows) {
+      buf += `\x1b[${2 + i};3H${ANSI.bgBlack}${logoLines[i]}`
+    }
   }
 
-  const infoCol = 3 + LOGO_COLS + 3
+  const infoCol = 3 + logoCols + 3
+  const avail = Math.max(18, termCols - infoCol - 1)
   const infoLines = [
     `${ANSI.bold}${ANSI.white}mercury${ANSI.green}_${ANSI.reset}${ANSI.bgBlack} ${ANSI.dim}v${MERCURY_CONFIG.version}${ANSI.reset}`,
-    `${ANSI.dim}workspace:${ANSI.reset}${ANSI.bgBlack} ${ANSI.white}${rootDir}${ANSI.reset}`,
+    `${ANSI.dim}workspace:${ANSI.reset}${ANSI.bgBlack} ${ANSI.white}${fitLine(rootDir, Math.max(10, avail - 11))}${ANSI.reset}`,
     `${ANSI.dim}mode:${ANSI.reset}${ANSI.bgBlack}      ${reviewMode ? `${ANSI.yellow}review [y/N]${ANSI.reset}` : `${ANSI.green}auto-apply${ANSI.reset}`}`,
-    `${ANSI.dim}local mcp:${ANSI.reset}${ANSI.bgBlack} ${ANSI.cyan}${localUrl}${ANSI.reset}`,
-    publicUrl ? `${ANSI.dim}live link:${ANSI.reset}${ANSI.bgBlack} ${ANSI.green}${ANSI.bold}${publicUrl}${ANSI.reset}` : '',
-    `${ANSI.dim}Waiting for LLM activity... (Ctrl+C to stop)${ANSI.reset}`,
+    `${ANSI.dim}local mcp:${ANSI.reset}${ANSI.bgBlack} ${ANSI.cyan}${fitLine(localUrl, Math.max(10, avail - 11))}${ANSI.reset}`,
+    publicUrl ? `${ANSI.dim}live link:${ANSI.reset}${ANSI.bgBlack} ${ANSI.green}${ANSI.bold}${fitLine(publicUrl, Math.max(10, avail - 11))}${ANSI.reset}` : '',
+    `${ANSI.dim}${fitLine('Waiting for LLM activity... (Ctrl+C to stop)', avail)}${ANSI.reset}`,
   ].filter((line, idx) => idx !== 4 || Boolean(line))
 
   for (let i = 0; i < infoLines.length; i++) {
-    buf += `\x1b[${2 + i};${infoCol}H${ANSI.bgBlack}${infoLines[i]}\x1b[K`
+    if (2 + i <= termRows) {
+      buf += `\x1b[${2 + i};${infoCol}H${ANSI.bgBlack}${infoLines[i]}\x1b[K`
+    }
   }
 
-  buf += `\x1b[${2 + logoLines.length + 1};1H${ANSI.bgBlack}${ANSI.syncEnd}`
+  const logStartRow = Math.min(termRows, 2 + Math.max(logoLines.length, infoLines.length) + 1)
+  buf += `\x1b[${logStartRow};1H${ANSI.bgBlack}${ANSI.syncEnd}`
   process.stdout.write(buf)
 }
 
@@ -802,7 +902,7 @@ function readJson(req) {
   })
 }
 
-async function startServer({ rootDir, port, reviewMode, noTunnel, logoLines }) {
+async function startServer({ rootDir, port, reviewMode, noTunnel }) {
   const localUrl = `http://127.0.0.1:${port}${MERCURY_CONFIG.mcpPath}`
 
   const server = http.createServer(async (req, res) => {
@@ -885,7 +985,7 @@ async function startServer({ rootDir, port, reviewMode, noTunnel, logoLines }) {
   process.on('SIGINT', shutdown)
   process.on('SIGTERM', shutdown)
 
-  renderServerHeader(logoLines, { rootDir, localUrl, reviewMode })
+  renderServerHeader({ rootDir, localUrl, reviewMode })
 
   if (noTunnel) return
 
@@ -925,45 +1025,61 @@ async function startServer({ rootDir, port, reviewMode, noTunnel, logoLines }) {
 async function main() {
   const args = parseArgs(process.argv.slice(2))
   const rootDir = path.resolve(args.dir)
-  const logoLines = renderLogoHalfBlocks(LOGO_COLS, LOGO_ROWS)
   const isTty = Boolean(process.stdout.isTTY)
 
   const cleanupTty = () => {
     if (isTty) {
+      if (process.stdin.isTTY) {
+        try {
+          process.stdin.setRawMode(false)
+        } catch {
+          void 0
+        }
+      }
       process.stdout.write(ANSI.showCursor + ANSI.exitAltScreen + ANSI.reset)
     }
   }
 
+  const exitClean = () => {
+    cleanupTty()
+    process.exit(0)
+  }
+
+  process.once('SIGINT', exitClean)
+  process.once('SIGTERM', exitClean)
+
   if (!isTty || args.startDirect) {
     if (isTty) {
-      await playSplashToTopLeft(logoLines)
+      await playSplashToTopLeft()
       process.stdout.write(ANSI.showCursor)
     }
+    process.off('SIGINT', exitClean)
+    process.off('SIGTERM', exitClean)
     await startServer({
       rootDir,
       port: args.port,
       reviewMode: args.review,
       noTunnel: args.noTunnel,
-      logoLines,
     })
     return
   }
 
-  await playSplashToTopLeft(logoLines)
-  const choice = await promptInteractiveMenu(logoLines)
+  await playSplashToTopLeft()
+  const choice = await promptInteractiveMenu()
 
   if (choice === 'exit') {
     cleanupTty()
     process.exit(0)
   }
 
+  process.off('SIGINT', exitClean)
+  process.off('SIGTERM', exitClean)
   process.stdout.write(ANSI.showCursor)
   await startServer({
     rootDir,
     port: args.port,
     reviewMode: choice === 'review' || args.review,
     noTunnel: args.noTunnel,
-    logoLines,
   })
 }
 

@@ -63,11 +63,10 @@
   position: relative;
   width: 168px;
   height: 156px;
-  border-radius: 20px;
+  border-radius: 26px;
   overflow: hidden;
-  border: 1.5px solid #263329;
-  background: #000000;
-  box-shadow: 0 0 42px rgba(126, 231, 135, 0.16);
+  background: transparent;
+  box-shadow: 0 0 42px rgba(126, 231, 135, 0.14);
 }
 
 .splash-title {
@@ -261,12 +260,11 @@
   display: block;
   width: 112px;
   height: 104px;
-  border-radius: 16px;
+  border-radius: 20px;
   overflow: hidden;
-  border: 1.5px solid #263329;
-  background: #000000;
-  transition: border-color 0.2s ease, box-shadow 0.2s ease;
-  box-shadow: 0 8px 24px rgba(126, 231, 135, 0.12);
+  background: transparent;
+  transition: transform 0.2s ease, filter 0.2s ease;
+  filter: drop-shadow(0 8px 22px rgba(126, 231, 135, 0.14));
 }
 
 .mascot-img {
