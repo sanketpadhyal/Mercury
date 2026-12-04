@@ -1,0 +1,904 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+  <title>OP Calculator</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #09090b;
+      --bg-elevated: #111114;
+      --panel: #16161a;
+      --panel-hover: #1e1e24;
+      --text: #f4f4f6;
+      --text-secondary: #a1a1aa;
+      --muted: #71717a;
+      --border: rgba(255, 255, 255, 0.08);
+      --border-strong: rgba(255, 255, 255, 0.14);
+      --accent: #8b5cf6;
+      --accent-2: #6366f1;
+      --accent-soft: rgba(139, 92, 246, 0.16);
+      --accent-glow: rgba(139, 92, 246, 0.35);
+      --danger: #ef4444;
+      --danger-soft: rgba(239, 68, 68, 0.15);
+      --success: #22c55e;
+      --operator: #f59e0b;
+      --operator-soft: rgba(245, 158, 11, 0.15);
+      --shadow-lg: 0 25px 50px -12px rgba(0, 0, 0, 0.6);
+      --mesh-1: rgba(139, 92, 246, 0.12);
+      --mesh-2: rgba(59, 130, 246, 0.08);
+    }
+
+    :root[data-theme="light"] {
+      --bg: #f8fafc;
+      --bg-elevated: #ffffff;
+      --panel: #ffffff;
+      --panel-hover: #f1f5f9;
+      --text: #0f172a;
+      --text-secondary: #475569;
+      --muted: #64748b;
+      --border: rgba(0, 0, 0, 0.08);
+      --border-strong: rgba(0, 0, 0, 0.12);
+      --accent: #7c3aed;
+      --accent-2: #4f46e5;
+      --accent-soft: rgba(124, 58, 237, 0.12);
+      --accent-glow: rgba(124, 58, 237, 0.25);
+      --danger: #dc2626;
+      --danger-soft: rgba(220, 38, 38, 0.12);
+      --success: #16a34a;
+      --operator: #d97706;
+      --operator-soft: rgba(217, 119, 6, 0.12);
+      --shadow-lg: 0 25px 50px -12px rgba(0, 0, 0, 0.15);
+      --mesh-1: rgba(124, 58, 237, 0.08);
+      --mesh-2: rgba(59, 130, 246, 0.06);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html, body {
+      height: 100%;
+      overflow: hidden;
+    }
+
+    body {
+      font-family: "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
+      background-color: var(--bg);
+      background-image:
+        radial-gradient(circle at 15% 20%, var(--mesh-1), transparent 45%),
+        radial-gradient(circle at 85% 80%, var(--mesh-2), transparent 45%);
+      color: var(--text);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      -webkit-font-smoothing: antialiased;
+      transition: background-color 0.3s ease, color 0.3s ease;
+    }
+
+    .calculator {
+      width: 100%;
+      max-width: 420px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 28px;
+      box-shadow: var(--shadow-lg);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      max-height: 96vh;
+    }
+
+    /* Header */
+    .header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 16px 20px 8px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 700;
+      font-size: 15px;
+      letter-spacing: -0.02em;
+    }
+
+    .logo {
+      width: 28px;
+      height: 28px;
+      border-radius: 8px;
+      background: linear-gradient(135deg, var(--accent), var(--accent-2));
+      display: grid;
+      place-items: center;
+      color: white;
+      font-size: 13px;
+      font-weight: 700;
+      box-shadow: 0 4px 12px var(--accent-glow);
+    }
+
+    .header-actions {
+      display: flex;
+      gap: 6px;
+    }
+
+    .icon-btn {
+      width: 36px;
+      height: 36px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--bg-elevated);
+      color: var(--text-secondary);
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+      transition: all 0.2s ease;
+      font-size: 16px;
+    }
+    .icon-btn:hover {
+      background: var(--panel-hover);
+      color: var(--text);
+      border-color: var(--border-strong);
+    }
+
+    /* Display */
+    .display {
+      padding: 8px 24px 20px;
+      text-align: right;
+      min-height: 140px;
+      display: flex;
+      flex-direction: column;
+      justify-content: flex-end;
+    }
+
+    .expression {
+      font-family: "JetBrains Mono", monospace;
+      font-size: 15px;
+      color: var(--text-secondary);
+      min-height: 24px;
+      word-break: break-all;
+      line-height: 1.4;
+      margin-bottom: 6px;
+      opacity: 0.85;
+    }
+
+    .result {
+      font-family: "JetBrains Mono", monospace;
+      font-size: clamp(36px, 9vw, 52px);
+      font-weight: 600;
+      letter-spacing: -0.03em;
+      line-height: 1.1;
+      color: var(--text);
+      word-break: break-all;
+      transition: color 0.2s;
+    }
+
+    .result.error {
+      color: var(--danger);
+      font-size: 28px;
+    }
+
+    /* Mode tabs */
+    .modes {
+      display: flex;
+      gap: 4px;
+      padding: 0 16px 12px;
+    }
+
+    .mode-btn {
+      flex: 1;
+      padding: 8px 0;
+      border-radius: 10px;
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--muted);
+      background: transparent;
+      border: 1px solid transparent;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+    .mode-btn.active {
+      background: var(--accent-soft);
+      color: var(--accent);
+      border-color: rgba(139, 92, 246, 0.25);
+    }
+    .mode-btn:hover:not(.active) {
+      background: var(--panel-hover);
+      color: var(--text-secondary);
+    }
+
+    /* History panel */
+    .history-panel {
+      max-height: 0;
+      overflow: hidden;
+      transition: max-height 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+      background: var(--bg-elevated);
+      border-top: 1px solid var(--border);
+    }
+    .history-panel.open {
+      max-height: 220px;
+    }
+    .history-list {
+      padding: 12px 16px;
+      overflow-y: auto;
+      max-height: 200px;
+    }
+    .history-item {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 10px 12px;
+      border-radius: 10px;
+      font-family: "JetBrains Mono", monospace;
+      font-size: 13px;
+      cursor: pointer;
+      transition: background 0.15s;
+      gap: 12px;
+    }
+    .history-item:hover {
+      background: var(--panel-hover);
+    }
+    .history-expr {
+      color: var(--text-secondary);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .history-res {
+      color: var(--accent);
+      font-weight: 500;
+      flex-shrink: 0;
+    }
+    .history-empty {
+      text-align: center;
+      color: var(--muted);
+      font-size: 13px;
+      padding: 20px;
+    }
+
+    /* Keypad */
+    .keypad {
+      padding: 8px 14px 18px;
+      display: grid;
+      gap: 8px;
+    }
+
+    .row {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 8px;
+    }
+
+    .row.sci {
+      grid-template-columns: repeat(5, 1fr);
+    }
+
+    button.key {
+      height: 58px;
+      border-radius: 16px;
+      border: 1px solid var(--border);
+      background: var(--bg-elevated);
+      color: var(--text);
+      font-family: "Inter", sans-serif;
+      font-size: 20px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: all 0.15s cubic-bezier(0.22, 1, 0.36, 1);
+      display: grid;
+      place-items: center;
+      user-select: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    button.key:hover {
+      background: var(--panel-hover);
+      border-color: var(--border-strong);
+      transform: translateY(-1px);
+    }
+
+    button.key:active {
+      transform: scale(0.96);
+    }
+
+    button.key.num {
+      font-weight: 600;
+      font-size: 22px;
+    }
+
+    button.key.op {
+      color: var(--operator);
+      background: var(--operator-soft);
+      border-color: rgba(245, 158, 11, 0.2);
+      font-weight: 600;
+    }
+    button.key.op:hover {
+      background: rgba(245, 158, 11, 0.25);
+    }
+
+    button.key.fn {
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--text-secondary);
+      background: var(--panel);
+    }
+
+    button.key.accent {
+      background: linear-gradient(135deg, var(--accent), var(--accent-2));
+      color: white;
+      border: none;
+      box-shadow: 0 4px 16px var(--accent-glow);
+      font-weight: 600;
+    }
+    button.key.accent:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 6px 20px var(--accent-glow);
+    }
+
+    button.key.danger {
+      color: var(--danger);
+      background: var(--danger-soft);
+      border-color: rgba(239, 68, 68, 0.2);
+      font-weight: 600;
+    }
+    button.key.danger:hover {
+      background: rgba(239, 68, 68, 0.25);
+    }
+
+    button.key.wide {
+      grid-column: span 2;
+    }
+
+    button.key.zero {
+      grid-column: span 2;
+    }
+
+    /* Scientific keys smaller */
+    .sci button.key {
+      height: 46px;
+      font-size: 13px;
+      border-radius: 12px;
+    }
+
+    /* Animations */
+    @keyframes pop {
+      0% { transform: scale(1); }
+      50% { transform: scale(0.94); }
+      100% { transform: scale(1); }
+    }
+    .key.pop {
+      animation: pop 0.18s ease;
+    }
+
+    /* Scrollbar */
+    .history-list::-webkit-scrollbar { width: 4px; }
+    .history-list::-webkit-scrollbar-thumb {
+      background: var(--border-strong);
+      border-radius: 4px;
+    }
+  </style>
+</head>
+<body>
+  <div class="calculator">
+    <!-- Header -->
+    <div class="header">
+      <div class="brand">
+        <div class="logo">Σ</div>
+        <span>OP Calculator</span>
+      </div>
+      <div class="header-actions">
+        <button class="icon-btn" id="historyBtn" title="History">🕒</button>
+        <button class="icon-btn" id="themeBtn" title="Toggle theme">☀️</button>
+      </div>
+    </div>
+
+    <!-- Display -->
+    <div class="display">
+      <div class="expression" id="expression"></div>
+      <div class="result" id="result">0</div>
+    </div>
+
+    <!-- Modes -->
+    <div class="modes">
+      <button class="mode-btn active" data-mode="basic">Basic</button>
+      <button class="mode-btn" data-mode="sci">Scientific</button>
+    </div>
+
+    <!-- History -->
+    <div class="history-panel" id="historyPanel">
+      <div class="history-list" id="historyList">
+        <div class="history-empty">No calculations yet</div>
+      </div>
+    </div>
+
+    <!-- Keypad -->
+    <div class="keypad" id="keypad">
+      <!-- Scientific row (hidden by default) -->
+      <div class="row sci" id="sciRow1" style="display:none">
+        <button class="key fn" data-fn="sin">sin</button>
+        <button class="key fn" data-fn="cos">cos</button>
+        <button class="key fn" data-fn="tan">tan</button>
+        <button class="key fn" data-fn="ln">ln</button>
+        <button class="key fn" data-fn="log">log</button>
+      </div>
+      <div class="row sci" id="sciRow2" style="display:none">
+        <button class="key fn" data-fn="asin">sin⁻¹</button>
+        <button class="key fn" data-fn="acos">cos⁻¹</button>
+        <button class="key fn" data-fn="atan">tan⁻¹</button>
+        <button class="key fn" data-fn="sqrt">√</button>
+        <button class="key fn" data-fn="cbrt">∛</button>
+      </div>
+      <div class="row sci" id="sciRow3" style="display:none">
+        <button class="key fn" data-fn="pow2">x²</button>
+        <button class="key fn" data-fn="pow3">x³</button>
+        <button class="key fn" data-fn="powy">xʸ</button>
+        <button class="key fn" data-fn="inv">1/x</button>
+        <button class="key fn" data-fn="fact">n!</button>
+      </div>
+      <div class="row sci" id="sciRow4" style="display:none">
+        <button class="key fn" data-fn="pi">π</button>
+        <button class="key fn" data-fn="e">e</button>
+        <button class="key fn" data-fn="abs">|x|</button>
+        <button class="key fn" data-fn="exp">eˣ</button>
+        <button class="key fn" data-fn="percent">%</button>
+      </div>
+
+      <!-- Basic rows -->
+      <div class="row">
+        <button class="key danger" data-action="clear">AC</button>
+        <button class="key danger" data-action="backspace">⌫</button>
+        <button class="key op" data-op="(">(</button>
+        <button class="key op" data-op=")">)</button>
+      </div>
+      <div class="row">
+        <button class="key num" data-num="7">7</button>
+        <button class="key num" data-num="8">8</button>
+        <button class="key num" data-num="9">9</button>
+        <button class="key op" data-op="÷">÷</button>
+      </div>
+      <div class="row">
+        <button class="key num" data-num="4">4</button>
+        <button class="key num" data-num="5">5</button>
+        <button class="key num" data-num="6">6</button>
+        <button class="key op" data-op="×">×</button>
+      </div>
+      <div class="row">
+        <button class="key num" data-num="1">1</button>
+        <button class="key num" data-num="2">2</button>
+        <button class="key num" data-num="3">3</button>
+        <button class="key op" data-op="−">−</button>
+      </div>
+      <div class="row">
+        <button class="key num zero" data-num="0">0</button>
+        <button class="key num" data-num=".">.</button>
+        <button class="key op" data-op="+">+</button>
+      </div>
+      <div class="row">
+        <button class="key accent wide" data-action="equals">=</button>
+        <button class="key op" data-op="^">^</button>
+      </div>
+    </div>
+
+  </div>
+
+  <script>
+    // ========== State ==========
+    let expression = "";
+    let result = "0";
+    let lastResult = null;
+    let history = JSON.parse(localStorage.getItem("op-calc-history") || "[]");
+    let mode = "basic";
+    let isError = false;
+
+    // ========== DOM ==========
+    const expressionEl = document.getElementById("expression");
+    const resultEl = document.getElementById("result");
+    const historyPanel = document.getElementById("historyPanel");
+    const historyList = document.getElementById("historyList");
+    const themeBtn = document.getElementById("themeBtn");
+    const historyBtn = document.getElementById("historyBtn");
+
+    // ========== Theme ==========
+    const savedTheme = localStorage.getItem("op-calc-theme") || "dark";
+    document.documentElement.setAttribute("data-theme", savedTheme);
+    themeBtn.textContent = savedTheme === "dark" ? "☀️" : "🌙";
+
+    themeBtn.onclick = () => {
+      const next = document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark";
+      document.documentElement.setAttribute("data-theme", next);
+      localStorage.setItem("op-calc-theme", next);
+      themeBtn.textContent = next === "dark" ? "☀️" : "🌙";
+    };
+
+    // ========== History ==========
+    historyBtn.onclick = () => {
+      historyPanel.classList.toggle("open");
+      renderHistory();
+    };
+
+    function renderHistory() {
+      if (history.length === 0) {
+        historyList.innerHTML = `<div class="history-empty">No calculations yet</div>`;
+        return;
+      }
+      historyList.innerHTML = history.slice(0, 30).map((h, i) => `
+        <div class="history-item" data-idx="${i}">
+          <span class="history-expr">${escapeHtml(h.expr)}</span>
+          <span class="history-res">= ${escapeHtml(h.res)}</span>
+        </div>
+      `).join("");
+
+      historyList.querySelectorAll(".history-item").forEach(item => {
+        item.onclick = () => {
+          const h = history[item.dataset.idx];
+          expression = h.expr;
+          result = h.res;
+          isError = false;
+          updateDisplay();
+          historyPanel.classList.remove("open");
+        };
+      });
+    }
+
+    function addToHistory(expr, res) {
+      history.unshift({ expr, res });
+      if (history.length > 50) history.pop();
+      localStorage.setItem("op-calc-history", JSON.stringify(history));
+    }
+
+    // ========== Mode ==========
+    document.querySelectorAll(".mode-btn").forEach(btn => {
+      btn.onclick = () => {
+        document.querySelectorAll(".mode-btn").forEach(b => b.classList.remove("active"));
+        btn.classList.add("active");
+        mode = btn.dataset.mode;
+        const show = mode === "sci";
+        ["sciRow1", "sciRow2", "sciRow3", "sciRow4"].forEach(id => {
+          document.getElementById(id).style.display = show ? "grid" : "none";
+        });
+      };
+    });
+
+    // ========== Helpers ==========
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;");
+    }
+
+    function updateDisplay() {
+      expressionEl.textContent = expression || "";
+      resultEl.textContent = result;
+      resultEl.classList.toggle("error", isError);
+    }
+
+    function formatNumber(n) {
+      if (!isFinite(n)) return "Error";
+      if (Math.abs(n) > 1e12 || (Math.abs(n) < 1e-9 && n !== 0)) {
+        return n.toExponential(8).replace(/\.?0+e/, "e");
+      }
+      // Nice formatting
+      const str = parseFloat(n.toPrecision(12)).toString();
+      return str;
+    }
+
+    // ========== Evaluation ==========
+    function tokenize(expr) {
+      const tokens = [];
+      let i = 0;
+      const s = expr.replace(/\s+/g, "");
+
+      while (i < s.length) {
+        if (/[0-9.]/.test(s[i])) {
+          let num = "";
+          while (i < s.length && /[0-9.]/.test(s[i])) {
+            num += s[i++];
+          }
+          tokens.push({ type: "number", value: parseFloat(num) });
+          continue;
+        }
+
+        // Functions
+        const funcs = ["asin", "acos", "atan", "sin", "cos", "tan", "log", "ln", "sqrt", "cbrt", "abs", "exp", "fact"];
+        let matched = false;
+        for (const f of funcs) {
+          if (s.slice(i, i + f.length) === f) {
+            tokens.push({ type: "func", value: f });
+            i += f.length;
+            matched = true;
+            break;
+          }
+        }
+        if (matched) continue;
+
+        // Operators & symbols
+        const ch = s[i];
+        if ("+-×÷^()%".includes(ch) || ch === "−") {
+          tokens.push({ type: "op", value: ch === "−" ? "-" : ch });
+          i++;
+          continue;
+        }
+
+        // Constants
+        if (ch === "π") {
+          tokens.push({ type: "number", value: Math.PI });
+          i++;
+          continue;
+        }
+        if (ch === "e" && (i + 1 >= s.length || !/[0-9]/.test(s[i + 1]))) {
+          tokens.push({ type: "number", value: Math.E });
+          i++;
+          continue;
+        }
+
+        // Unknown → skip or error
+        i++;
+      }
+      return tokens;
+    }
+
+    function factorial(n) {
+      if (n < 0 || !Number.isInteger(n)) return NaN;
+      if (n > 170) return Infinity;
+      let r = 1;
+      for (let i = 2; i <= n; i++) r *= i;
+      return r;
+    }
+
+    function evaluate(tokens) {
+      // Shunting-yard + RPN evaluation
+      const output = [];
+      const ops = [];
+
+      const precedence = { "+": 1, "-": 1, "×": 2, "÷": 2, "^": 3, "%": 2 };
+      const rightAssoc = { "^": true };
+
+      const applyFunc = (name, val) => {
+        switch (name) {
+          case "sin": return Math.sin(val * Math.PI / 180); // degrees
+          case "cos": return Math.cos(val * Math.PI / 180);
+          case "tan": return Math.tan(val * Math.PI / 180);
+          case "asin": return Math.asin(val) * 180 / Math.PI;
+          case "acos": return Math.acos(val) * 180 / Math.PI;
+          case "atan": return Math.atan(val) * 180 / Math.PI;
+          case "ln": return Math.log(val);
+          case "log": return Math.log10(val);
+          case "sqrt": return Math.sqrt(val);
+          case "cbrt": return Math.cbrt(val);
+          case "abs": return Math.abs(val);
+          case "exp": return Math.exp(val);
+          case "fact": return factorial(val);
+          default: return NaN;
+        }
+      };
+
+      for (let i = 0; i < tokens.length; i++) {
+        const t = tokens[i];
+
+        if (t.type === "number") {
+          output.push(t.value);
+        } else if (t.type === "func") {
+          ops.push(t);
+        } else if (t.value === "(") {
+          ops.push(t);
+        } else if (t.value === ")") {
+          while (ops.length && ops[ops.length - 1].value !== "(") {
+            output.push(ops.pop());
+          }
+          if (ops.length && ops[ops.length - 1].value === "(") ops.pop();
+          if (ops.length && ops[ops.length - 1].type === "func") {
+            output.push(ops.pop());
+          }
+        } else if (t.type === "op") {
+          while (
+            ops.length &&
+            ops[ops.length - 1].type === "op" &&
+            ops[ops.length - 1].value !== "(" &&
+            (precedence[ops[ops.length - 1].value] > precedence[t.value] ||
+              (precedence[ops[ops.length - 1].value] === precedence[t.value] && !rightAssoc[t.value]))
+          ) {
+            output.push(ops.pop());
+          }
+          ops.push(t);
+        }
+      }
+
+      while (ops.length) output.push(ops.pop());
+
+      // Evaluate RPN
+      const stack = [];
+      for (const t of output) {
+        if (typeof t === "number") {
+          stack.push(t);
+        } else if (t.type === "func") {
+          const a = stack.pop();
+          stack.push(applyFunc(t.value, a));
+        } else if (t.type === "op") {
+          const b = stack.pop();
+          const a = stack.pop();
+          switch (t.value) {
+            case "+": stack.push(a + b); break;
+            case "-": stack.push(a - b); break;
+            case "×": stack.push(a * b); break;
+            case "÷": stack.push(a / b); break;
+            case "^": stack.push(Math.pow(a, b)); break;
+            case "%": stack.push(a % b); break;
+          }
+        }
+      }
+
+      return stack[0];
+    }
+
+    function calculate() {
+      if (!expression) return;
+
+      try {
+        // Replace display symbols
+        let expr = expression
+          .replace(/×/g, "×")
+          .replace(/÷/g, "÷")
+          .replace(/−/g, "-");
+
+        // Handle implicit multiplication (e.g. 2π, 3(4+5))
+        expr = expr
+          .replace(/(\d)(π|e)/g, "$1×$2")
+          .replace(/(π|e)(\d)/g, "$1×$2")
+          .replace(/(\d)\(/g, "$1×(")
+          .replace(/\)(\d)/g, ")×$1")
+          .replace(/\)\(/g, ")×(")
+          .replace(/(π|e)\(/g, "$1×(");
+
+        const tokens = tokenize(expr);
+        if (tokens.length === 0) return;
+
+        const value = evaluate(tokens);
+
+        if (isNaN(value) || !isFinite(value)) {
+          result = "Error";
+          isError = true;
+        } else {
+          result = formatNumber(value);
+          isError = false;
+          lastResult = value;
+          addToHistory(expression, result);
+        }
+      } catch (e) {
+        result = "Error";
+        isError = true;
+      }
+      updateDisplay();
+    }
+
+    // ========== Input handlers ==========
+    function append(str) {
+      if (isError) {
+        expression = "";
+        isError = false;
+      }
+      // If we just calculated and user types a number, start fresh
+      if (lastResult !== null && /^[0-9.]/.test(str) && expression === String(result)) {
+        expression = str;
+      } else {
+        expression += str;
+      }
+      lastResult = null;
+      result = expression || "0";
+      updateDisplay();
+    }
+
+    function clearAll() {
+      expression = "";
+      result = "0";
+      isError = false;
+      lastResult = null;
+      updateDisplay();
+    }
+
+    function backspace() {
+      if (isError) {
+        clearAll();
+        return;
+      }
+      expression = expression.slice(0, -1);
+      result = expression || "0";
+      updateDisplay();
+    }
+
+    // Button clicks
+    document.getElementById("keypad").addEventListener("click", e => {
+      const btn = e.target.closest("button.key");
+      if (!btn) return;
+
+      btn.classList.add("pop");
+      setTimeout(() => btn.classList.remove("pop"), 180);
+
+      if (btn.dataset.num !== undefined) {
+        append(btn.dataset.num);
+      } else if (btn.dataset.op !== undefined) {
+        append(btn.dataset.op);
+      } else if (btn.dataset.fn !== undefined) {
+        const fn = btn.dataset.fn;
+        if (fn === "pi") append("π");
+        else if (fn === "e") append("e");
+        else if (fn === "pow2") append("^2");
+        else if (fn === "pow3") append("^3");
+        else if (fn === "powy") append("^");
+        else if (fn === "percent") append("%");
+        else if (fn === "inv") {
+          // 1/x of current
+          if (expression) {
+            expression = `1/(${expression})`;
+            calculate();
+          }
+        } else {
+          // Function: sin( ... )
+          if (lastResult !== null) {
+            expression = `${fn}(${result})`;
+          } else if (expression) {
+            expression = `${fn}(${expression})`;
+          } else {
+            expression = `${fn}(`;
+          }
+          lastResult = null;
+          result = expression;
+          updateDisplay();
+        }
+      } else if (btn.dataset.action === "clear") {
+        clearAll();
+      } else if (btn.dataset.action === "backspace") {
+        backspace();
+      } else if (btn.dataset.action === "equals") {
+        calculate();
+      }
+    });
+
+    // Keyboard support
+    document.addEventListener("keydown", e => {
+      if (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA") return;
+
+      const key = e.key;
+
+      if (/^[0-9.]$/.test(key)) {
+        append(key);
+        e.preventDefault();
+      } else if (key === "+" || key === "-") {
+        append(key === "-" ? "−" : "+");
+        e.preventDefault();
+      } else if (key === "*" || key === "x") {
+        append("×");
+        e.preventDefault();
+      } else if (key === "/") {
+        append("÷");
+        e.preventDefault();
+      } else if (key === "^") {
+        append("^");
+        e.preventDefault();
+      } else if (key === "(" || key === ")") {
+        append(key);
+        e.preventDefault();
+      } else if (key === "Enter" || key === "=") {
+        calculate();
+        e.preventDefault();
+      } else if (key === "Escape") {
+        clearAll();
+        e.preventDefault();
+      } else if (key === "Backspace") {
+        backspace();
+        e.preventDefault();
+      } else if (key === "%") {
+        append("%");
+        e.preventDefault();
+      }
+    });
+
+    // Init
+    updateDisplay();
+    renderHistory();
+  </script>
+</body>
+</html>
