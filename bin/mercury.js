@@ -46,9 +46,9 @@ function getTerminalSize() {
 }
 
 function getLogoSize(termRows, termCols) {
-  if (termRows <= 16 || termCols < 56) return { cols: 12, rows: 5 }
-  if (termRows <= 24 || termCols < 88) return { cols: 16, rows: 7 }
-  return { cols: 22, rows: 10 }
+  if (termRows <= 16 || termCols < 56) return { cols: 16, rows: 7 }
+  if (termRows <= 24 || termCols < 88) return { cols: 22, rows: 10 }
+  return { cols: 26, rows: 12 }
 }
 
 function wrapText(text, maxWidth) {
@@ -138,174 +138,44 @@ function decodePngRgba(fileUrl) {
 function renderLogoHalfBlocks(cols, rows) {
   try {
     const img = decodePngRgba(LOGO_PATH)
-    const sw = 120
-    const sh = 112
-    const mask = new Uint8Array(sw * sh)
-    const grid = new Uint8Array(sw * sh * 3)
-
-    let minX = sw
-    let minY = sh
-    let maxX = 0
-    let maxY = 0
-
-    for (let y = 0; y < sh; y++) {
-      for (let x = 0; x < sw; x++) {
-        const sx = Math.min(img.width - 1, Math.floor((x / sw) * img.width))
-        const sy = Math.min(img.height - 1, Math.floor((y / sh) * img.height))
-        const si = (sy * img.width + sx) * 4
-        const di = (y * sw + x) * 3
-        const a = img.data[si + 3] / 255
-        const r = Math.round(img.data[si] * a)
-        const g = Math.round(img.data[si + 1] * a)
-        const b = Math.round(img.data[si + 2] * a)
-        grid[di] = r
-        grid[di + 1] = g
-        grid[di + 2] = b
-        const isTransparent = img.data[si + 3] < 40
-        const isCardWhite = r > 225 && g > 230 && b > 225
-        if (isTransparent || isCardWhite) {
-          mask[y * sw + x] = 1
-        } else {
-          if (x < minX) minX = x
-          if (y < minY) minY = y
-          if (x > maxX) maxX = x
-          if (y > maxY) maxY = y
-        }
-      }
-    }
-
-    const bg = new Uint8Array(sw * sh)
-    const queue = []
-    for (let x = 0; x < sw; x++) {
-      if (mask[x]) { bg[x] = 1; queue.push(x) }
-      const bot = (sh - 1) * sw + x
-      if (mask[bot]) { bg[bot] = 1; queue.push(bot) }
-    }
-    for (let y = 0; y < sh; y++) {
-      const left = y * sw
-      const right = y * sw + (sw - 1)
-      if (mask[left] && !bg[left]) { bg[left] = 1; queue.push(left) }
-      if (mask[right] && !bg[right]) { bg[right] = 1; queue.push(right) }
-    }
-
-    for (let head = 0; head < queue.length; head++) {
-      const idx = queue[head]
-      const x = idx % sw
-      const y = (idx - x) / sw
-      const neighbors = [
-        x > 0 ? idx - 1 : -1,
-        x + 1 < sw ? idx + 1 : -1,
-        y > 0 ? idx - sw : -1,
-        y + 1 < sh ? idx + sw : -1,
-      ]
-      for (const n of neighbors) {
-        if (n >= 0 && !bg[n] && mask[n]) {
-          bg[n] = 1
-          queue.push(n)
-        }
-      }
-    }
-
-    for (let y = 0; y <= 46; y++) {
-      for (let x = 87; x < sw; x++) {
-        const idx = y * sw + x
-        const di = idx * 3
-        const isGreen = grid[di + 1] > grid[di] + 20 && grid[di + 1] > grid[di + 2] + 20
-        if (!isGreen && (y < 36 || x > 94)) bg[idx] = 1
-      }
-    }
-
-    minX = sw
-    minY = sh
-    maxX = 0
-    maxY = 0
-    for (let y = 5; y < sh - 5; y++) {
-      for (let x = 5; x < sw - 5; x++) {
-        if (!bg[y * sw + x]) {
-          if (x < minX) minX = x
-          if (y < minY) minY = y
-          if (x > maxX) maxX = x
-          if (y > maxY) maxY = y
-        }
-      }
-    }
-
-    const hasDrop = cols >= 16
-    const cropX = Math.max(0, minX - 1)
-    const cropY = Math.max(0, minY - (hasDrop ? 6 : 2))
-    const cropW = Math.max(1, maxX - minX + (hasDrop ? 16 : 4))
-    const cropH = Math.max(1, maxY - minY + (hasDrop ? 8 : 4))
     const pxHeight = rows * 2
 
-    const palette = {
-      B: [42, 56, 46],
-      S: [176, 194, 212],
-      W: [248, 252, 255],
-    }
-    const dropMap = new Map()
-    if (hasDrop) {
-      const cx = cols - 3
-      const dropShape = cols >= 20
-        ? [
-            [cx, 0, 'B'],
-            [cx - 1, 1, 'B'], [cx, 1, 'S'], [cx + 1, 1, 'B'],
-            [cx - 2, 2, 'B'], [cx - 1, 2, 'S'], [cx, 2, 'S'], [cx + 1, 2, 'S'], [cx + 2, 2, 'B'],
-            [cx - 2, 3, 'B'], [cx - 1, 3, 'W'], [cx, 3, 'S'], [cx + 1, 3, 'S'], [cx + 2, 3, 'B'],
-            [cx - 1, 4, 'B'], [cx, 4, 'B'], [cx + 1, 4, 'B'],
-          ]
-        : [
-            [cx, 0, 'S'],
-            [cx - 1, 1, 'S'], [cx, 1, 'W'], [cx + 1, 1, 'S'],
-            [cx - 1, 2, 'S'], [cx, 2, 'S'], [cx + 1, 2, 'S'],
-          ]
-      for (const [dx, dy, key] of dropShape) {
-        if (dx >= 0 && dx < cols && dy >= 0 && dy < pxHeight) {
-          dropMap.set(`${dx},${dy}`, palette[key])
-        }
-      }
-    }
-
-    const sampleCrisp = (gx, gy) => {
-      const dropPixel = dropMap.get(`${gx},${gy}`)
-      if (dropPixel) return dropPixel
-
-      const x0 = Math.floor(cropX + (gx / cols) * cropW)
-      const x1 = Math.max(x0 + 1, Math.floor(cropX + ((gx + 1) / cols) * cropW))
-      const y0 = Math.floor(cropY + (gy / pxHeight) * cropH)
-      const y1 = Math.max(y0 + 1, Math.floor(cropY + ((gy + 1) / pxHeight) * cropH))
-
-      const fg = []
-      let total = 0
-      for (let y = y0; y < Math.min(sh, y1); y++) {
-        for (let x = x0; x < Math.min(sw, x1); x++) {
-          total++
-          const pIdx = y * sw + x
-          if (bg[pIdx]) continue
-          const di = pIdx * 3
-          fg.push([grid[di], grid[di + 1], grid[di + 2]])
-        }
-      }
-
-      if (fg.length < total * 0.35) return [0, 0, 0]
-
-      const pink = fg.filter(([r, g]) => r > 190 && g < 165)
-      if (pink.length >= fg.length * 0.22) return [236, 132, 148]
-
-      const white = fg.filter(([r, g, b]) => r > 220 && g > 220 && b > 220)
-      if (white.length >= fg.length * 0.35) return [250, 252, 250]
-
-      const dark = fg.filter(([r, g, b]) => r < 70 && g < 80 && b < 70)
-      if (dark.length >= fg.length * 0.3) return [36, 50, 38]
+    const sample = (gx, gy) => {
+      const x0 = Math.floor((gx / cols) * img.width)
+      const x1 = Math.max(x0 + 1, Math.floor(((gx + 1) / cols) * img.width))
+      const y0 = Math.floor((gy / pxHeight) * img.height)
+      const y1 = Math.max(y0 + 1, Math.floor(((gy + 1) / pxHeight) * img.height))
 
       let rs = 0
       let gs = 0
       let bs = 0
-      for (const [r, g, b] of fg) {
-        rs += r
-        gs += g
-        bs += b
+      let as = 0
+      let cnt = 0
+      let darkCnt = 0
+      let pinkCnt = 0
+
+      for (let y = y0; y < y1; y += 2) {
+        for (let x = x0; x < x1; x += 2) {
+          const i = (y * img.width + x) * 4
+          const a = img.data[i + 3] / 255
+          const r = img.data[i] * a
+          const g = img.data[i + 1] * a
+          const b = img.data[i + 2] * a
+          rs += r
+          gs += g
+          bs += b
+          as += a
+          cnt++
+          if (a > 0.5 && r < 70 && g < 80 && b < 70) darkCnt++
+          if (a > 0.5 && r > 190 && g < 165) pinkCnt++
+        }
       }
-      return [Math.round(rs / fg.length), Math.round(gs / fg.length), Math.round(bs / fg.length)]
+
+      if (cnt === 0 || as / cnt < 0.25) return [0, 0, 0]
+      if (pinkCnt >= cnt * 0.14) return [238, 134, 150]
+      if (darkCnt >= cnt * 0.24) return [32, 44, 34]
+
+      return [Math.round(rs / cnt), Math.round(gs / cnt), Math.round(bs / cnt)]
     }
 
     const lines = []
@@ -314,8 +184,8 @@ function renderLogoHalfBlocks(cols, rows) {
       const topY = row * 2
       const botY = row * 2 + 1
       for (let col = 0; col < cols; col++) {
-        const [tr, tg, tb] = sampleCrisp(col, topY)
-        const [br, bgc, bb] = sampleCrisp(col, botY)
+        const [tr, tg, tb] = sample(col, topY)
+        const [br, bgc, bb] = sample(col, botY)
         line += `\x1b[38;2;${tr};${tg};${tb}m\x1b[48;2;${br};${bgc};${bb}m▀`
       }
       lines.push(`${line}${ANSI.reset}${ANSI.bgBlack}`)
