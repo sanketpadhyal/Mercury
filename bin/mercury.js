@@ -22,6 +22,8 @@ const ANSI = {
   white: '\x1b[38;2;230;237;243m',
   bgBlack: '\x1b[48;2;0;0;0m',
   clearAll: '\x1b[3J\x1b[2J\x1b[H',
+  enterAltScreen: '\x1b[?1049h',
+  exitAltScreen: '\x1b[?1049l',
   hideCursor: '\x1b[?25l',
   showCursor: '\x1b[?25h',
 }
@@ -135,10 +137,13 @@ function renderLogoHalfBlocks(cols = 26, rows = 12) {
 function clearTerminalPureBlack() {
   const rows = process.stdout.rows || 40
   const cols = process.stdout.columns || 100
-  process.stdout.write(ANSI.bgBlack + ANSI.clearAll)
-  const blankLine = `${ANSI.bgBlack}${' '.repeat(cols)}${ANSI.reset}\n`
-  process.stdout.write(blankLine.repeat(Math.max(1, rows - 1)))
-  process.stdout.write('\x1b[H' + ANSI.bgBlack)
+  const blank = `${ANSI.bgBlack}${' '.repeat(cols)}${ANSI.reset}`
+  let out = ANSI.bgBlack + ANSI.clearAll
+  for (let r = 1; r <= rows; r++) {
+    out += `\x1b[${r};1H${blank}`
+  }
+  out += '\x1b[H' + ANSI.bgBlack
+  process.stdout.write(out)
 }
 
 async function playOpenAnimation({ rootDir, localUrl, reviewMode, publicUrl }) {
@@ -162,48 +167,50 @@ async function playOpenAnimation({ rootDir, localUrl, reviewMode, publicUrl }) {
     `${ANSI.dim}Waiting for LLM activity... (Ctrl+C to stop)${ANSI.reset}`,
   ]
 
-  const renderFrame = (yOffset, visibleRows, typedTitleLen) => {
-    process.stdout.write('\x1b[H' + ANSI.bgBlack)
-    const topPad = '\n'.repeat(Math.max(0, yOffset))
-    if (topPad) process.stdout.write(topPad)
-
+  const renderFrame = (startRow, visibleRows, typedTitleLen) => {
     const total = Math.max(logoLines.length, infoLines.length)
+    let buf = ANSI.bgBlack
+    for (let r = 1; r < startRow; r++) {
+      buf += `\x1b[${r};1H${ANSI.bgBlack}\x1b[K`
+    }
     for (let i = 0; i < total; i++) {
+      const row = startRow + i
       const logoPart = i < visibleRows && i < logoLines.length
         ? `  ${logoLines[i]}   `
         : `  ${' '.repeat(26)}   `
       let infoPart = infoLines[i] ?? ''
       if (i === 1 && typedTitleLen !== undefined) {
-        const full = 'mercury_'
-        const slice = full.slice(0, typedTitleLen)
+        const slice = 'mercury_'.slice(0, typedTitleLen)
         infoPart = `${ANSI.bold}${ANSI.white}${slice}${ANSI.reset}${ANSI.bgBlack}`
       }
-      process.stdout.write(`${ANSI.bgBlack}${logoPart}${infoPart}\x1b[K\n`)
+      buf += `\x1b[${row};1H${ANSI.bgBlack}${logoPart}${infoPart}\x1b[K`
     }
     for (let k = 0; k < 3; k++) {
-      process.stdout.write(`${ANSI.bgBlack}\x1b[K\n`)
+      buf += `\x1b[${startRow + total + k};1H${ANSI.bgBlack}\x1b[K`
     }
+    buf += `\x1b[${startRow + total + 1};1H${ANSI.bgBlack}`
+    process.stdout.write(buf)
   }
 
   if (!isTty) {
-    renderFrame(1, logoLines.length)
+    renderFrame(2, logoLines.length)
     return
   }
 
-  process.stdout.write(ANSI.hideCursor)
+  process.stdout.write(ANSI.enterAltScreen + ANSI.hideCursor)
   clearTerminalPureBlack()
 
   try {
     for (let r = 2; r <= logoLines.length; r += 2) {
-      renderFrame(1, r, Math.min(8, r))
+      renderFrame(2, r, Math.min(8, r))
       await sleep(36)
     }
 
-    renderFrame(0, logoLines.length, 8)
-    await sleep(110)
-    renderFrame(2, logoLines.length, 8)
-    await sleep(95)
     renderFrame(1, logoLines.length, 8)
+    await sleep(110)
+    renderFrame(3, logoLines.length, 8)
+    await sleep(95)
+    renderFrame(2, logoLines.length, 8)
     await sleep(70)
   } finally {
     process.stdout.write(ANSI.showCursor)
@@ -632,7 +639,11 @@ async function main() {
 
   let tunnelProc = null
   const shutdown = () => {
-    process.stdout.write(ANSI.showCursor + ANSI.reset + '\n')
+    if (process.stdout.isTTY) {
+      process.stdout.write(ANSI.showCursor + ANSI.exitAltScreen + ANSI.reset)
+    } else {
+      process.stdout.write(ANSI.reset + '\n')
+    }
     if (tunnelProc) tunnelProc.kill()
     server.close(() => process.exit(0))
   }
@@ -640,8 +651,9 @@ async function main() {
   process.on('SIGINT', shutdown)
   process.on('SIGTERM', shutdown)
 
+  await playOpenAnimation({ rootDir, localUrl, reviewMode: args.review })
+
   if (args.noTunnel) {
-    await playOpenAnimation({ rootDir, localUrl, reviewMode: args.review })
     return
   }
 
@@ -671,14 +683,17 @@ async function main() {
     publicUrl = null
   }
 
-  await playOpenAnimation({ rootDir, localUrl, reviewMode: args.review, publicUrl })
-  if (!publicUrl) {
+  if (publicUrl) {
+    log('✔', ANSI.green, `Live link: ${ANSI.bold}${publicUrl}${ANSI.reset}`)
+  } else {
     log('⚠', ANSI.yellow, 'cloudflared not found on PATH — running locally (install: brew install cloudflared)')
   }
 }
 
 main().catch((err) => {
-  process.stdout.write(ANSI.showCursor + ANSI.reset)
+  if (process.stdout.isTTY) {
+    process.stdout.write(ANSI.showCursor + ANSI.exitAltScreen + ANSI.reset)
+  }
   console.error(`${ANSI.red}Error:${ANSI.reset} ${err instanceof Error ? err.message : String(err)}`)
   process.exit(1)
 })
