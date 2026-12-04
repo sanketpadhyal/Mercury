@@ -51,7 +51,10 @@ function getLogoSize(termRows, termCols) {
   return { cols: 22, rows: 10 }
 }
 
+let detectedInlineProto = null
+
 function supportsInlineImage() {
+  if (detectedInlineProto) return detectedInlineProto
   if (process.argv.includes('--image')) return 'iterm2'
   const tp = process.env.TERM_PROGRAM || ''
   if (process.env.KITTY_WINDOW_ID || process.env.TERM === 'xterm-kitty' || tp === 'ghostty') {
@@ -61,6 +64,48 @@ function supportsInlineImage() {
     return 'iterm2'
   }
   return null
+}
+
+function detectInlineImageProtocol() {
+  if (supportsInlineImage()) return Promise.resolve(supportsInlineImage())
+  if (!process.stdin.isTTY || !process.stdout.isTTY) return Promise.resolve(null)
+
+  return new Promise((resolve) => {
+    let buffer = ''
+    let settled = false
+    const done = (proto) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      process.stdin.off('data', onData)
+      try {
+        process.stdin.setRawMode(false)
+      } catch {
+        void 0
+      }
+      if (proto) detectedInlineProto = proto
+      resolve(proto)
+    }
+
+    const onData = (chunk) => {
+      buffer += chunk.toString('utf8')
+      if (buffer.includes('\x1b_Gi=31;OK')) {
+        done('kitty')
+      } else if (/\x1b\[\?[0-9;]*4[;c]/.test(buffer)) {
+        done('iterm2')
+      }
+    }
+
+    const timer = setTimeout(() => done(null), 80)
+    try {
+      process.stdin.setRawMode(true)
+      process.stdin.resume()
+      process.stdin.on('data', onData)
+      process.stdout.write('\x1b_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\x1b\\\x1b[c')
+    } catch {
+      done(null)
+    }
+  })
 }
 
 function getInlineLogoSequence(cols, rows, proto) {
@@ -171,11 +216,12 @@ function decodePngRgba(fileUrl) {
 function renderLogoHalfBlocks(cols, rows) {
   try {
     const img = decodePngRgba(LOGO_PATH)
+    const pxWidth = cols * 2
     const pxHeight = rows * 2
 
     const sample = (gx, gy) => {
-      const x0 = Math.floor((gx / cols) * img.width)
-      const x1 = Math.max(x0 + 1, Math.floor(((gx + 1) / cols) * img.width))
+      const x0 = Math.floor((gx / pxWidth) * img.width)
+      const x1 = Math.max(x0 + 1, Math.floor(((gx + 1) / pxWidth) * img.width))
       const y0 = Math.floor((gy / pxHeight) * img.height)
       const y1 = Math.max(y0 + 1, Math.floor(((gy + 1) / pxHeight) * img.height))
 
@@ -187,8 +233,8 @@ function renderLogoHalfBlocks(cols, rows) {
       let darkCnt = 0
       let pinkCnt = 0
 
-      for (let y = y0; y < y1; y += 2) {
-        for (let x = x0; x < x1; x += 2) {
+      for (let y = y0; y < y1; y++) {
+        for (let x = x0; x < x1; x++) {
           const i = (y * img.width + x) * 4
           const a = img.data[i + 3] / 255
           const r = img.data[i] * a
@@ -206,20 +252,67 @@ function renderLogoHalfBlocks(cols, rows) {
 
       if (cnt === 0 || as / cnt < 0.25) return [0, 0, 0]
       if (pinkCnt >= cnt * 0.14) return [238, 134, 150]
-      if (darkCnt >= cnt * 0.40) return [32, 44, 34]
+      if (darkCnt >= cnt * 0.4) return [32, 44, 34]
 
       return [Math.round(rs / cnt), Math.round(gs / cnt), Math.round(bs / cnt)]
     }
 
+    const quads = [' ', '▘', '▝', '▀', '▖', '▌', '▞', '▛', '▗', '▚', '▐', '▜', '▄', '▙', '▟', '█']
+    const dist2 = (a, b) => (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + (a[2] - b[2]) ** 2
+
     const lines = []
     for (let row = 0; row < rows; row++) {
       let line = ''
-      const topY = row * 2
-      const botY = row * 2 + 1
       for (let col = 0; col < cols; col++) {
-        const [tr, tg, tb] = sample(col, topY)
-        const [br, bgc, bb] = sample(col, botY)
-        line += `\x1b[38;2;${tr};${tg};${tb}m\x1b[48;2;${br};${bgc};${bb}m▀`
+        const p = [
+          sample(col * 2, row * 2),
+          sample(col * 2 + 1, row * 2),
+          sample(col * 2, row * 2 + 1),
+          sample(col * 2 + 1, row * 2 + 1),
+        ]
+
+        let bestD = -1
+        let seedA = p[0]
+        let seedB = p[0]
+        for (let i = 0; i < 4; i++) {
+          for (let j = i + 1; j < 4; j++) {
+            const d = dist2(p[i], p[j])
+            if (d > bestD) {
+              bestD = d
+              seedA = p[i]
+              seedB = p[j]
+            }
+          }
+        }
+
+        const groupA = []
+        const groupB = []
+        let mask = 0
+        for (let i = 0; i < 4; i++) {
+          if (dist2(p[i], seedB) < dist2(p[i], seedA)) {
+            mask |= 1 << i
+            groupB.push(p[i])
+          } else {
+            groupA.push(p[i])
+          }
+        }
+
+        const avg = (list, fallback) => {
+          if (list.length === 0) return fallback
+          let r = 0
+          let g = 0
+          let b = 0
+          for (const px of list) {
+            r += px[0]
+            g += px[1]
+            b += px[2]
+          }
+          return [Math.round(r / list.length), Math.round(g / list.length), Math.round(b / list.length)]
+        }
+
+        const bg = avg(groupA, seedA)
+        const fg = avg(groupB, seedB)
+        line += `\x1b[38;2;${fg[0]};${fg[1]};${fg[2]}m\x1b[48;2;${bg[0]};${bg[1]};${bg[2]}m${quads[mask]}`
       }
       lines.push(`${line}${ANSI.reset}${ANSI.bgBlack}`)
     }
@@ -561,10 +654,16 @@ function renderServerHeader({ rootDir, localUrl, reviewMode, publicUrl }) {
   const { cols: logoCols, rows: logoRows } = getLogoSize(termRows, termCols)
   const logoLines = renderLogoHalfBlocks(logoCols, logoRows)
 
+  const inlineProto = supportsInlineImage()
+  const inlineSeq = inlineProto ? getInlineLogoSequence(logoCols, logoRows, inlineProto) : ''
   let buf = ANSI.syncStart + ANSI.bgBlack
-  for (let i = 0; i < logoLines.length; i++) {
-    if (2 + i <= termRows) {
-      buf += `\x1b[${2 + i};3H${ANSI.bgBlack}${logoLines[i]}`
+  if (inlineSeq) {
+    buf += `\x1b[2;3H${inlineSeq}`
+  } else {
+    for (let i = 0; i < logoLines.length; i++) {
+      if (2 + i <= termRows) {
+        buf += `\x1b[${2 + i};3H${ANSI.bgBlack}${logoLines[i]}`
+      }
     }
   }
 
@@ -1094,6 +1193,7 @@ async function main() {
 
   if (!isTty || args.startDirect) {
     if (isTty) {
+      await detectInlineImageProtocol()
       await playSplashToTopLeft()
       process.stdout.write(ANSI.showCursor)
     }
@@ -1108,6 +1208,7 @@ async function main() {
     return
   }
 
+  await detectInlineImageProtocol()
   await playSplashToTopLeft()
   const choice = await promptInteractiveMenu(rootDir)
 
