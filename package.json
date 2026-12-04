@@ -1,13 +1,17 @@
 {
   "name": "mercury",
   "private": true,
-  "version": "0.0.0",
+  "version": "0.1.0",
   "type": "module",
+  "bin": {
+    "mercury": "./bin/mercury.js"
+  },
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
     "lint": "oxlint",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "mercury": "node bin/mercury.js"
   },
   "dependencies": {
     "react": "^19.3.1",
