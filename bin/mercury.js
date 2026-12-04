@@ -348,38 +348,72 @@ function renderHomeMenu(rootDir, selectedIdx, subview) {
 
   let row = startRow + logoLines.length + (compact ? 1 : 2)
   const textWidth = Math.max(24, termCols - 5)
+  const cardWidth = Math.max(28, Math.min(72, textWidth))
+  const innerWidth = cardWidth - 6
+  const borderCol = '\x1b[38;2;42;62;50m'
+  const cardBg = '\x1b[48;2;7;10;9m'
 
-  if (subview === 'setup') {
-    const setupLines = [
-      `${ANSI.green}${ANSI.bold}SETUP MERCURY${ANSI.reset}`,
-      `${ANSI.white}${fitLine(`Workspace: ${rootDir}`, textWidth)}${ANSI.reset}`,
-      `${ANSI.white}${fitLine('No .mercury file found in this directory.', textWidth)}${ANSI.reset}`,
-      `${ANSI.dim}${fitLine('Press Enter to create .mercury & continue (Esc to go back)', textWidth)}${ANSI.reset}`,
-    ]
-    for (const line of setupLines) {
-      if (row > termRows) break
-      buf += `\x1b[${row};3H${ANSI.bgBlack}${line}`
+  const drawCard = (tagPlain, tagRendered, entries) => {
+    const topFill = Math.max(0, cardWidth - 3 - tagPlain.length)
+    buf += `\x1b[${row};3H${cardBg}${borderCol}╭─ ${tagRendered} ${borderCol}${'─'.repeat(topFill)}╮${ANSI.reset}`
+    row++
+    for (const { plain, styled } of entries) {
+      if (row >= termRows) break
+      const pad = ' '.repeat(Math.max(0, innerWidth - plain.length))
+      buf += `\x1b[${row};3H${cardBg}${borderCol}│  ${styled}${cardBg}${pad}  ${borderCol}│${ANSI.reset}`
       row++
     }
+    if (row <= termRows) {
+      buf += `\x1b[${row};3H${cardBg}${borderCol}╰${'─'.repeat(Math.max(0, cardWidth - 2))}╯${ANSI.reset}`
+      row++
+    }
+  }
+
+  if (subview === 'setup') {
+    const dirVal = fitLine(rootDir, Math.max(10, innerWidth - 12))
+    const statusPlain = 'missing .mercury manifest'
+    const actionPlain = ' Enter  Initialize .mercury    Esc  Back'
+    const entries = [
+      {
+        plain: `directory   ${dirVal}`,
+        styled: `\x1b[38;2;115;130;142mdirectory   ${ANSI.cyan}${dirVal}${ANSI.reset}`,
+      },
+      {
+        plain: `status      ${statusPlain}`,
+        styled: `\x1b[38;2;115;130;142mstatus      \x1b[38;2;238;134;150m${statusPlain}${ANSI.reset}`,
+      },
+      { plain: '', styled: '' },
+      {
+        plain: actionPlain,
+        styled: `\x1b[48;2;126;231;135m\x1b[38;2;0;0;0m${ANSI.bold} Enter ${ANSI.reset}${cardBg} ${ANSI.white}${ANSI.bold}Initialize .mercury${ANSI.reset}${cardBg}   \x1b[48;2;22;22;34m${ANSI.magenta} Esc ${ANSI.reset}${cardBg} ${ANSI.silver}Back${ANSI.reset}`,
+      },
+    ]
+    drawCard(' ◆ setup workspace ', `\x1b[38;2;238;134;150m◆ ${ANSI.magenta}${ANSI.bold}setup workspace`, entries)
     buf += ANSI.syncEnd
     process.stdout.write(buf)
     return
   }
 
   if (subview === 'extension') {
-    const extLines = [
-      `${ANSI.green}${ANSI.bold}DOWNLOAD EXTENSION (Chrome / Chromium)${ANSI.reset}`,
-      `${ANSI.white}${fitLine('1. Clone: https://github.com/sanketpadhyal/Mercury', textWidth)}${ANSI.reset}`,
-      `${ANSI.white}${fitLine('2. Open chrome://extensions & enable Developer Mode', textWidth)}${ANSI.reset}`,
-      `${ANSI.white}${fitLine('3. Click "Load unpacked" -> select extension folder', textWidth)}${ANSI.reset}`,
-      `${ANSI.white}${fitLine('4. Start Mercury Server and open ChatGPT / Gemini / Claude', textWidth)}${ANSI.reset}`,
-      `${ANSI.dim}${fitLine('Press Enter or Esc to return...', textWidth)}${ANSI.reset}`,
+    const steps = [
+      ['1', 'Clone github.com/sanketpadhyal/Mercury'],
+      ['2', 'Open chrome://extensions & enable Developer Mode'],
+      ['3', 'Click "Load unpacked" -> select extension folder'],
+      ['4', 'Start Mercury & open ChatGPT / Gemini / Claude'],
     ]
-    for (const line of extLines) {
-      if (row > termRows) break
-      buf += `\x1b[${row};3H${ANSI.bgBlack}${line}`
-      row++
-    }
+    const entries = steps.map(([num, text]) => {
+      const clipped = fitLine(text, Math.max(10, innerWidth - 5))
+      return {
+        plain: ` ${num}   ${clipped}`,
+        styled: `\x1b[48;2;22;22;34m${ANSI.magenta} ${num} ${ANSI.reset}${cardBg}  ${ANSI.silver}${clipped}${ANSI.reset}`,
+      }
+    })
+    entries.push({ plain: '', styled: '' })
+    entries.push({
+      plain: ' Enter / Esc  Return to commands',
+      styled: `\x1b[48;2;126;231;135m\x1b[38;2;0;0;0m${ANSI.bold} Enter / Esc ${ANSI.reset}${cardBg} ${ANSI.white}Return to commands${ANSI.reset}`,
+    })
+    drawCard(' ◆ browser extension ', `\x1b[38;2;238;134;150m◆ ${ANSI.cyan}${ANSI.bold}browser extension`, entries)
     buf += ANSI.syncEnd
     process.stdout.write(buf)
     return
@@ -387,42 +421,31 @@ function renderHomeMenu(rootDir, selectedIdx, subview) {
 
   const options = initialized
     ? [
-      { label: 'Start Server', hint: 'local MCP & HTTP bridge (auto-apply)' },
-      { label: 'Start Server (--review)', hint: 'confirm [y/N] before edits' },
-      { label: 'Download Extension', hint: 'connect ChatGPT / Gemini / Claude web' },
-      { label: 'Exit', hint: 'quit mercury' },
-    ]
+        { label: 'Start Server', hint: 'local MCP & HTTP bridge (auto-apply)' },
+        { label: 'Start Server (--review)', hint: 'confirm [y/N] before edits' },
+        { label: 'Download Extension', hint: 'connect ChatGPT / Gemini / Claude web' },
+        { label: 'Exit', hint: 'quit mercury' },
+      ]
     : [{ label: 'Setup Mercury', hint: 'initialize .mercury in this directory' }]
 
-  const cardWidth = Math.max(28, Math.min(72, textWidth))
   const neededRowsForOptions = options.length + 2
   if (!initialized && row + 3 <= termRows - neededRowsForOptions) {
-    const innerWidth = cardWidth - 6
     const rawLines = wrapText(
       'Connect your codebase to ChatGPT or any Chatbot like Claude Grok with zero auth & live colored diffs streaming straight to your terminal.',
       innerWidth
     )
     const maxBodyLines = Math.max(1, termRows - row - neededRowsForOptions - 2)
-    const bodyLines = rawLines.slice(0, maxBodyLines)
-    const borderCol = '\x1b[38;2;42;62;50m'
-    const cardBg = '\x1b[48;2;7;10;9m'
-    const tagPlain = ' mercury · local mcp bridge '
-    const topFill = Math.max(0, cardWidth - 3 - tagPlain.length)
     const styleBody = (str) =>
       str
-        .replace('ChatGPT or any LLM', `${ANSI.cyan}ChatGPT or any LLM${ANSI.silver}`)
+        .replace(/ChatGPT or any Chatbot like Claude Grok|ChatGPT|Claude|Grok/g, (m) => `${ANSI.cyan}${m}${ANSI.silver}`)
         .replace('zero auth', `\x1b[38;2;238;134;150mzero auth${ANSI.silver}`)
         .replace('live colored diffs', `${ANSI.green}live colored diffs${ANSI.silver}`)
 
-    buf += `\x1b[${row};3H${cardBg}${borderCol}╭─ ${ANSI.bold}${ANSI.white}mercury ${ANSI.green}· local mcp bridge ${borderCol}${'─'.repeat(topFill)}╮${ANSI.reset}`
-    row++
-    for (const line of bodyLines) {
-      const pad = ' '.repeat(Math.max(0, innerWidth - line.length))
-      buf += `\x1b[${row};3H${cardBg}${borderCol}│  ${ANSI.silver}${styleBody(line)}${pad}  ${borderCol}│${ANSI.reset}`
-      row++
-    }
-    buf += `\x1b[${row};3H${cardBg}${borderCol}╰${'─'.repeat(Math.max(0, cardWidth - 2))}╯${ANSI.reset}`
-    row++
+    const entries = rawLines.slice(0, maxBodyLines).map((line) => ({
+      plain: line,
+      styled: `${ANSI.silver}${styleBody(line)}${ANSI.reset}`,
+    }))
+    drawCard(' mercury · local mcp bridge ', `${ANSI.bold}${ANSI.white}mercury ${ANSI.green}· local mcp bridge`, entries)
     if (!compact && row <= termRows - neededRowsForOptions) {
       row++
     }
