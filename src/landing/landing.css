@@ -407,6 +407,22 @@
   color: #8b949e;
 }
 
+.brand-byline {
+  margin: 0;
+  font-size: 12.5px;
+  color: #8b949e;
+}
+
+.brand-site-link {
+  color: #79c0ff;
+  text-decoration: none;
+}
+
+.brand-site-link:hover {
+  color: #7ee787;
+  text-decoration: underline;
+}
+
 .downside-panel {
   display: flex;
   flex-direction: column;

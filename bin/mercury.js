@@ -381,11 +381,22 @@ function renderHomeMenu(rootDir, selectedIdx, subview) {
 
   const infoCol = 3 + logoCols + 3
   const rightAvail = Math.max(16, termCols - infoCol - 1)
-  const titleRow = startRow + Math.max(0, Math.floor(logoRows / 2) - 1)
+  const titleRow = startRow + Math.max(0, Math.floor(logoRows / 2) - 2)
   const hintNav = initialized ? '↑/↓ + Enter or press 1–4' : 'Enter or 1 to setup · q to quit'
+  const devPrefix = 'developed by Sanket Padhyal · '
+  const devSite = 'sanketpadhyal.in'
+  const devFull = devPrefix + devSite
+  const devRendered =
+    rightAvail >= devFull.length
+      ? `${ANSI.dim}${devPrefix}${ANSI.reset}${ANSI.bgBlack}${ANSI.cyan}\x1b]8;;https://sanketpadhyal.in\x07${devSite}\x1b]8;;\x07${ANSI.reset}`
+      : `${ANSI.dim}${fitLine(devFull, rightAvail)}${ANSI.reset}`
   buf += `\x1b[${titleRow};${infoCol}H${ANSI.bgBlack}${ANSI.bold}${ANSI.white}mercury${ANSI.green}_${ANSI.reset}${ANSI.bgBlack} ${ANSI.dim}v${MERCURY_CONFIG.version}${ANSI.reset}`
-  if (titleRow + 2 <= termRows) {
-    buf += `\x1b[${titleRow + 2};${infoCol}H${ANSI.bgBlack}${ANSI.dim}${fitLine(hintNav, rightAvail)}${ANSI.reset}`
+  if (titleRow + 1 <= termRows) {
+    buf += `\x1b[${titleRow + 1};${infoCol}H${ANSI.bgBlack}${devRendered}`
+  }
+  const hintRow = compact ? titleRow + 2 : titleRow + 3
+  if (hintRow <= termRows) {
+    buf += `\x1b[${hintRow};${infoCol}H${ANSI.bgBlack}${ANSI.dim}${fitLine(hintNav, rightAvail)}${ANSI.reset}`
   }
 
   let row = startRow + logoLines.length + (compact ? 1 : 2)

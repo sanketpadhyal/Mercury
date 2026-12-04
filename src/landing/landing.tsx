@@ -242,6 +242,17 @@ export default function Landing() {
                 </h1>
                 <span className="brand-badge">v{MERCURY_CONFIG.version} · MIT</span>
               </div>
+              <p className="brand-byline">
+                developed by Sanket Padhyal ·{' '}
+                <a
+                  href="https://sanketpadhyal.in"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="brand-site-link"
+                >
+                  sanketpadhyal.in
+                </a>
+              </p>
             </div>
           </div>
 
@@ -541,7 +552,17 @@ export default function Landing() {
 
       <footer className="cli-footer">
         <div className="cli-footer-inner">
-          <span>mercury_ · MIT open source</span>
+          <span>
+            mercury_ · developed by Sanket Padhyal ·{' '}
+            <a
+              href="https://sanketpadhyal.in"
+              target="_blank"
+              rel="noreferrer"
+              className="brand-site-link"
+            >
+              sanketpadhyal.in
+            </a>
+          </span>
           <button
             type="button"
             className="footer-frog-btn"
