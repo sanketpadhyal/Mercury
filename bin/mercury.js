@@ -24,6 +24,10 @@ const ANSI = {
   clearAll: '\x1b[3J\x1b[2J\x1b[H',
   enterAltScreen: '\x1b[?1049h',
   exitAltScreen: '\x1b[?1049l',
+  disableAltScroll: '\x1b[?1007l',
+  restoreAltScroll: '\x1b[?1007h',
+  enableMouse: '\x1b[?1000h\x1b[?1006h',
+  disableMouse: '\x1b[?1000l\x1b[?1006l',
   syncStart: '\x1b[?2026h',
   syncEnd: '\x1b[?2026l',
   hideCursor: '\x1b[?25l',
@@ -314,7 +318,7 @@ async function playSplashToTopLeft() {
   const targetCol = 3
   const title = `${ANSI.bold}${ANSI.white}mercury${ANSI.green}_${ANSI.reset}${ANSI.bgBlack}`
 
-  process.stdout.write(ANSI.enterAltScreen + ANSI.hideCursor)
+  process.stdout.write(ANSI.enterAltScreen + ANSI.disableAltScroll + ANSI.hideCursor)
   clearTerminalPureBlack()
 
   let prev = null
@@ -448,6 +452,9 @@ function promptInteractiveMenu() {
     if (process.stdin.isTTY) {
       process.stdin.setRawMode(true)
     }
+    if (process.stdout.isTTY) {
+      process.stdout.write(ANSI.disableAltScroll + ANSI.enableMouse)
+    }
     process.stdin.resume()
     process.stdin.setEncoding('utf8')
 
@@ -461,6 +468,9 @@ function promptInteractiveMenu() {
     const finish = (choice) => {
       process.stdout.off('resize', onResize)
       process.stdin.off('data', onData)
+      if (process.stdout.isTTY) {
+        process.stdout.write(ANSI.disableMouse)
+      }
       if (process.stdin.isTTY) {
         process.stdin.setRawMode(false)
       }
@@ -469,6 +479,9 @@ function promptInteractiveMenu() {
     }
 
     const onData = (key) => {
+      if (key.startsWith('\u001b[<') || key.startsWith('\u001b[M')) {
+        return
+      }
       if (key === '\u0003' || key === 'q') {
         finish('exit')
         return
@@ -974,7 +987,7 @@ async function startServer({ rootDir, port, reviewMode, noTunnel }) {
   let tunnelProc = null
   const shutdown = () => {
     if (process.stdout.isTTY) {
-      process.stdout.write(ANSI.showCursor + ANSI.exitAltScreen + ANSI.reset)
+      process.stdout.write(ANSI.disableMouse + ANSI.restoreAltScroll + ANSI.showCursor + ANSI.exitAltScreen + ANSI.reset)
     } else {
       process.stdout.write(ANSI.reset + '\n')
     }
@@ -1036,7 +1049,7 @@ async function main() {
           void 0
         }
       }
-      process.stdout.write(ANSI.showCursor + ANSI.exitAltScreen + ANSI.reset)
+      process.stdout.write(ANSI.disableMouse + ANSI.restoreAltScroll + ANSI.showCursor + ANSI.exitAltScreen + ANSI.reset)
     }
   }
 
