@@ -90,7 +90,7 @@ function detectInlineImageProtocol() {
       buffer += chunk.toString('utf8')
       if (buffer.includes('\x1b_Gi=31;OK')) {
         done('kitty')
-      } else if (/\x1b\[\?[0-9;]*4[;c]/.test(buffer)) {
+      } else if (new RegExp(`${String.fromCharCode(27)}\\[\\?[0-9;]*4[;c]`).test(buffer)) {
         done('iterm2')
       }
     }
@@ -398,8 +398,8 @@ function renderHomeMenu(rootDir, selectedIdx, subview) {
     const steps = [
       ['1', 'Clone github.com/sanketpadhyal/Mercury'],
       ['2', 'Open chrome://extensions & enable Developer Mode'],
-      ['3', 'Click "Load unpacked" -> select extension folder'],
-      ['4', 'Start Mercury & open ChatGPT / Gemini / Claude'],
+      ['3', 'Click "Load unpacked" -> select src/browser-extention'],
+      ['4', 'Start Mercury & open ChatGPT / Claude / Gemini / Grok'],
     ]
     const entries = steps.map(([num, text]) => {
       const clipped = fitLine(text, Math.max(10, innerWidth - 5))

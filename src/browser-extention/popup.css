@@ -1,0 +1,148 @@
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  width: 320px;
+  background: #000000;
+  color: #e6edf3;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+.popup {
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.logo {
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  object-fit: contain;
+}
+
+.header h1 {
+  margin: 0;
+  font-size: 18px;
+  color: #ffffff;
+}
+
+.header h1 span {
+  color: #7ee787;
+}
+
+.subtitle {
+  margin: 2px 0 0;
+  font-size: 11px;
+  color: #8b949e;
+}
+
+.status-card {
+  background: #070a09;
+  border: 1px solid #242b26;
+  border-radius: 8px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.status-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: #6e7681;
+}
+
+.dot.online {
+  background: #7ee787;
+}
+
+.dot.offline {
+  background: #ff7b72;
+}
+
+.workspace-path {
+  font-size: 11px;
+  color: #79c0ff;
+  word-break: break-all;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.field label {
+  font-size: 11px;
+  color: #8b949e;
+}
+
+.input-row {
+  display: flex;
+  gap: 6px;
+}
+
+.input-row input {
+  flex: 1;
+  min-width: 0;
+  background: #070a09;
+  border: 1px solid #242b26;
+  border-radius: 6px;
+  padding: 7px 9px;
+  color: #ffffff;
+  font-family: inherit;
+  font-size: 12px;
+}
+
+.input-row input:focus {
+  outline: none;
+  border-color: #7ee787;
+}
+
+.input-row button,
+.actions button {
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  border-radius: 6px;
+  padding: 7px 10px;
+  cursor: pointer;
+}
+
+.input-row button,
+.btn-secondary {
+  background: #0d1310;
+  border: 1px solid #2a352d;
+  color: #e6edf3;
+}
+
+.actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.btn-primary {
+  background: #7ee787;
+  border: none;
+  color: #000000;
+}

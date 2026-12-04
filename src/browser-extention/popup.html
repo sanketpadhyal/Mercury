@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Mercury Bridge</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <main class="popup">
+      <header class="header">
+        <img src="icon.png" alt="Mercury" class="logo" />
+        <div>
+          <h1>mercury<span>_</span></h1>
+          <p class="subtitle">live codebase bridge</p>
+        </div>
+      </header>
+
+      <section class="status-card">
+        <div class="status-row">
+          <span class="dot" id="statusDot"></span>
+          <span id="statusText">Checking server...</span>
+        </div>
+        <div class="workspace-path" id="workspaceText">-</div>
+      </section>
+
+      <section class="field">
+        <label for="serverUrl">Mercury URL</label>
+        <div class="input-row">
+          <input id="serverUrl" type="text" placeholder="http://127.0.0.1:3333" />
+          <button id="saveBtn" type="button">Save</button>
+        </div>
+      </section>
+
+      <div class="actions">
+        <button id="refreshBtn" type="button" class="btn-secondary">Test Connection</button>
+        <button id="togglePanelBtn" type="button" class="btn-primary">Toggle Chat Drawer</button>
+      </div>
+    </main>
+    <script src="popup.js" type="module"></script>
+  </body>
+</html>
