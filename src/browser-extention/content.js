@@ -130,10 +130,10 @@
       if (res?.ok) {
         blockAppliedHashes.set(codeEl, payloadHash)
         btn.classList.add('applied')
-        btn.textContent = `✔ Applied (${activeLlm}) · ${spec.path}`
+        btn.textContent = `Applied (${activeLlm}) · ${spec.path}`
         void syncWorkspace()
       } else {
-        btn.textContent = `✖ Failed (${res?.error || 'error'})`
+        btn.textContent = `Failed (${res?.error || 'error'})`
       }
     }
     return res
@@ -188,7 +188,7 @@
       if (codeEl.dataset.mercuryLen !== String(rawSnapshot.length)) {
         codeEl.dataset.mercuryLen = String(rawSnapshot.length)
         btn.classList.remove('applied')
-        btn.textContent = `⚡ Apply to ${spec.path}`
+        btn.textContent = `Apply to ${spec.path}`
         if (autoApply) {
           scheduleAutoApply(codeEl, btn)
         }
@@ -227,11 +227,11 @@
         <div class="mercury-row">
           <input type="text" class="mercury-input" id="mercuryFilterInput" placeholder="Filter files..." />
         </div>
-        <button type="button" class="mercury-btn mercury-btn-primary" id="mercuryInjectContextBtn">⚡ Share Entire Codebase (${activeLlm})</button>
+        <button type="button" class="mercury-btn mercury-btn-primary" id="mercuryInjectContextBtn">Share Entire Codebase (${activeLlm})</button>
         <div class="mercury-row">
-          <button type="button" class="mercury-btn" id="mercuryRefreshBtn" style="flex:1">↻ Sync</button>
-          <button type="button" class="mercury-btn" id="mercuryApplyAllBtn" style="flex:1">⚡ Apply All</button>
-          <button type="button" class="mercury-btn" id="mercuryUndoBtn" style="flex:1">↩ Undo</button>
+          <button type="button" class="mercury-btn" id="mercuryRefreshBtn" style="flex:1">Sync</button>
+          <button type="button" class="mercury-btn" id="mercuryApplyAllBtn" style="flex:1">Apply All</button>
+          <button type="button" class="mercury-btn" id="mercuryUndoBtn" style="flex:1">Undo</button>
         </div>
         <div class="mercury-file-list" id="mercuryFileList"></div>
         <div class="mercury-history" id="mercuryHistory"></div>
@@ -380,7 +380,11 @@
   pill.addEventListener('click', () => toggleDrawer())
   closeBtn.addEventListener('click', () => toggleDrawer(false))
   refreshBtn.addEventListener('click', () => void syncWorkspace())
-  filterInput.addEventListener('input', () => renderFiles(filterInput.value))
+  let filterTimer = null
+  filterInput.addEventListener('input', () => {
+    if (filterTimer) window.clearTimeout(filterTimer)
+    filterTimer = window.setTimeout(() => renderFiles(filterInput.value), 120)
+  })
   autoApplyCheckbox.addEventListener('change', () => {
     autoApply = autoApplyCheckbox.checked
     setLog(autoApply ? 'Auto-apply enabled (waits for stream end)' : 'Manual apply mode')
@@ -391,7 +395,7 @@
     const res = await sendBg({
       type: 'MERCURY_TOOL',
       name: 'get_shared_context',
-      args: { maxChars: 150000 },
+      args: { maxChars: 180000 },
     })
     if (!res?.ok) {
       setLog(`Error: ${res?.error || 'failed'}`)
@@ -439,8 +443,10 @@
     }
   })
 
+  let scanTimer = null
   const observer = new MutationObserver(() => {
-    scanCodeBlocks()
+    if (scanTimer) window.clearTimeout(scanTimer)
+    scanTimer = window.setTimeout(() => scanCodeBlocks(), 150)
   })
   observer.observe(document.body, { childList: true, subtree: true, characterData: true })
 

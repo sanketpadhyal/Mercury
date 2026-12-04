@@ -59,13 +59,23 @@ export function buildHandoffPrompt({
     )
   }
 
+  const treeFiles = files.length > 2500 ? files.slice(0, 2500) : files
+  const treeNote = files.length > 2500 ? `\n... (${files.length - 2500} more files; use list_files or search_code)` : ''
   sections.push(
-    '\nEntire Directory Tree:\n```\n' + (files.length > 0 ? files.join('\n') : '(empty directory)') + '\n```'
+    '\nEntire Directory Tree:\n```\n' +
+      (treeFiles.length > 0 ? treeFiles.join('\n') + treeNote : '(empty directory)') +
+      '\n```'
   )
 
   if (allFilesContent.length > 0) {
+    const omittedCount = Math.max(0, files.length - allFilesContent.length)
+    const coverageNote =
+      omittedCount > 0
+        ? `\n(Packed ${allFilesContent.length} priority source files; ${omittedCount} remaining files accessible via read_file/search_code)\n`
+        : '\n'
     sections.push(
-      '\nEntire Project Source Code:\n' +
+      '\nEntire Project Source Code:' +
+        coverageNote +
         allFilesContent
           .map((f) => `\`\`\`\n// path: ${f.path}\n${f.content}\n\`\`\``)
           .join('\n\n')

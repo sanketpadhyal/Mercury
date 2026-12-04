@@ -3,24 +3,43 @@ import path from 'node:path'
 
 const DEFAULT_IGNORED_DIRS = new Set([
   '.git',
+  '.hg',
+  '.svn',
   '.mercury',
   'node_modules',
+  'bower_components',
+  'jspm_packages',
   'dist',
   'build',
   '.next',
   '.nuxt',
   '.svelte-kit',
   '.output',
+  '.astro',
   '.turbo',
+  '.parcel-cache',
   '.cache',
+  '.vite',
+  '.webpack',
   '.pytest_cache',
+  '.mypy_cache',
+  '.ruff_cache',
+  '.tox',
   '.venv',
   'venv',
+  'env',
   '__pycache__',
   'target',
   'vendor',
+  'Pods',
+  'DerivedData',
+  '.gradle',
+  '.idea',
+  '.vscode',
   'coverage',
   'out',
+  'tmp',
+  'temp',
 ])
 
 const DEFAULT_IGNORED_EXTS = new Set([
@@ -30,10 +49,13 @@ const DEFAULT_IGNORED_EXTS = new Set([
   '.gif',
   '.webp',
   '.ico',
+  '.icns',
   '.pdf',
   '.zip',
   '.tar',
   '.gz',
+  '.dmg',
+  '.jar',
   '.woff',
   '.woff2',
   '.ttf',
@@ -43,6 +65,18 @@ const DEFAULT_IGNORED_EXTS = new Set([
   '.dll',
   '.so',
   '.dylib',
+  '.o',
+  '.a',
+  '.pyc',
+  '.class',
+  '.wasm',
+  '.sqlite',
+  '.db',
+  '.mp4',
+  '.mov',
+  '.mp3',
+  '.wav',
+  '.lockb',
   '.map',
 ])
 
@@ -63,7 +97,7 @@ function globToRegex(pattern) {
     .replace(/\?/g, '[^/]')
 
   const prefix = anchored ? '^' : '(?:^|/)'
-  const suffix = dirOnly ? '(?:/.*)?$' : '(?:/.*)?$'
+  const suffix = '(?:/.*)?$'
   return new RegExp(`${prefix}${escaped}${suffix}`)
 }
 
@@ -90,7 +124,9 @@ export async function createIgnoreFilter(rootDir) {
       if (DEFAULT_IGNORED_FILES.has(base)) return true
       const ext = path.posix.extname(base).toLowerCase()
       if (DEFAULT_IGNORED_EXTS.has(ext)) return true
-      if (base.endsWith('.min.js') || base.endsWith('.min.css')) return true
+      if (base.endsWith('.min.js') || base.endsWith('.min.css') || base.endsWith('.d.ts.map')) {
+        return true
+      }
     }
 
     let ignored = false

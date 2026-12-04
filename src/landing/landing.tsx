@@ -12,11 +12,11 @@ interface BurstParticle {
 }
 
 const BURST_GLYPHS = [
-  { text: '✨', color: '#fde68a' },
-  { text: '💧', color: '#bacde0' },
-  { text: '✦', color: '#7ee787' },
-  { text: '♥', color: '#f48fb1' },
-  { text: '⚡', color: '#7ee787' },
+  { text: '*', color: '#fde68a' },
+  { text: '+', color: '#bacde0' },
+  { text: '/', color: '#7ee787' },
+  { text: '_', color: '#f48fb1' },
+  { text: '>', color: '#7ee787' },
 ]
 
 const INSTALL_COMMANDS = MERCURY_CONFIG.commands
@@ -324,7 +324,7 @@ export default function Landing() {
                   className="cmd-copy-btn"
                   onClick={() => void handleCopyCommand()}
                 >
-                  {copiedCmd ? '✔ copied' : 'copy'}
+                  {copiedCmd ? 'copied' : 'copy'}
                 </button>
               </div>
             </div>
@@ -397,7 +397,7 @@ export default function Landing() {
                     --review [y/N]
                   </button>
                   <button type="button" className="replay-btn" onClick={replayDemo}>
-                    ↻ replay
+                    replay
                   </button>
                 </div>
               </div>
@@ -406,12 +406,12 @@ export default function Landing() {
                 <div className="terminal-body">
                   <div className="term-line">
                     <span className="t-dim">20:56:01</span>{' '}
-                    <span className="t-cyan">ℹ</span> Starting local bridge on 127.0.0.1:3333...
+                    <span className="t-cyan">[i]</span> Starting local bridge on 127.0.0.1:3333...
                   </div>
                   {demoStep >= 1 && (
                     <div className="term-line">
                       <span className="t-dim">20:56:02</span>{' '}
-                      <span className="t-green">✔</span> Live Link:{' '}
+                      <span className="t-green">[ok]</span> Live Link:{' '}
                       <span className="t-green-bold">
                         https://swift-frog.trycloudflare.com/mcp
                       </span>
@@ -421,11 +421,11 @@ export default function Landing() {
                     <>
                       <div className="term-line">
                         <span className="t-dim">20:56:08</span>{' '}
-                        <span className="t-cyan">ℹ</span> LLM client connected (session 2c9930d4...)
+                        <span className="t-cyan">[i]</span> LLM client connected (session 2c9930d4...)
                       </div>
                       <div className="term-line">
                         <span className="t-dim">20:56:09</span>{' '}
-                        <span className="t-magenta">⚡</span> <strong>list_files</strong>{' '}
+                        <span className="t-magenta">[mcp]</span> <strong>list_files</strong>{' '}
                         <span className="t-white">(root)</span>
                       </div>
                     </>
@@ -433,7 +433,7 @@ export default function Landing() {
                   {demoStep >= 3 && (
                     <div className="term-line">
                       <span className="t-dim">20:56:10</span>{' '}
-                      <span className="t-magenta">⚡</span> <strong>read_file</strong>{' '}
+                      <span className="t-magenta">[mcp]</span> <strong>read_file</strong>{' '}
                       <span className="t-white">src/routes/health.ts:1-24</span>
                     </div>
                   )}
@@ -441,7 +441,7 @@ export default function Landing() {
                     <>
                       <div className="term-line">
                         <span className="t-dim">20:56:12</span>{' '}
-                        <span className="t-magenta">⚡</span> <strong>apply_edit</strong>{' '}
+                        <span className="t-magenta">[mcp]</span> <strong>apply_edit</strong>{' '}
                         <span className="t-white">src/routes/health.ts</span>
                       </div>
 
@@ -470,7 +470,7 @@ export default function Landing() {
                       {demoMode === 'auto' ? (
                         <div className="term-line">
                           <span className="t-dim">20:56:12</span>{' '}
-                          <span className="t-green">✔</span> Updated src/routes/health.ts
+                          <span className="t-green">[ok]</span> Updated src/routes/health.ts
                         </div>
                       ) : (
                         <div className="review-prompt-row">
@@ -495,9 +495,9 @@ export default function Landing() {
                               </button>
                             </span>
                           ) : reviewDecision === 'approved' ? (
-                            <span className="t-green">y → ✔ Updated src/routes/health.ts</span>
+                            <span className="t-green">y -&gt; Updated src/routes/health.ts</span>
                           ) : (
-                            <span className="t-yellow">n → ⚠ Edit rejected by user in CLI.</span>
+                            <span className="t-yellow">n -&gt; Edit rejected by user in CLI.</span>
                           )}
                         </div>
                       )}
@@ -521,7 +521,7 @@ export default function Landing() {
             {MCP_TOOLS.map((tool) => (
               <article key={tool.name} className="tool-card">
                 <div className="tool-card-top">
-                  <span className="tool-bolt">⚡</span>
+                  <span className="tool-bolt">&gt;</span>
                   <h3 className="tool-name">{tool.name}</h3>
                   <code className="tool-sig">{tool.sig}</code>
                 </div>

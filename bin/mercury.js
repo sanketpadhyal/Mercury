@@ -697,30 +697,59 @@ function resolveSafe(rootDir, relPath) {
   return { absPath, rel: posixRel }
 }
 
-async function listFiles(rootDir, subDir = '', maxFiles = 2000) {
+const fileIndexCache = new Map()
+
+function invalidateFileCache(rootDir) {
+  fileIndexCache.delete(rootDir)
+}
+
+async function listFiles(rootDir, subDir = '', maxFiles = 10000) {
+  const cap = Math.min(25000, Math.max(1, Number(maxFiles) || 10000))
+  if (!subDir) {
+    const cached = fileIndexCache.get(rootDir)
+    if (cached && Date.now() - cached.at < 3000 && cached.cap >= cap) {
+      return cached.files.slice(0, cap)
+    }
+  }
+
   const start = subDir ? resolveSafe(rootDir, subDir).absPath : rootDir
   const shouldIgnore = await createIgnoreFilter(rootDir)
-  const cap = Math.min(5000, Math.max(1, Number(maxFiles) || 2000))
   const files = []
+  const queue = [start]
 
-  async function walk(dir) {
-    if (files.length >= cap) return
-    const entries = await fs.readdir(dir, { withFileTypes: true })
-    entries.sort((a, b) => a.name.localeCompare(b.name))
-    for (const entry of entries) {
-      if (files.length >= cap) break
-      const full = path.join(dir, entry.name)
-      const relPosix = path.relative(rootDir, full).split(path.sep).join('/')
-      if (shouldIgnore(relPosix, entry.isDirectory())) continue
-      if (entry.isDirectory()) {
-        await walk(full)
-      } else if (entry.isFile()) {
-        files.push(relPosix)
+  while (queue.length > 0 && files.length < cap) {
+    const batch = queue.splice(0, 16)
+    const dirResults = await Promise.all(
+      batch.map(async (dir) => {
+        try {
+          const entries = await fs.readdir(dir, { withFileTypes: true })
+          entries.sort((a, b) => a.name.localeCompare(b.name))
+          return { dir, entries }
+        } catch {
+          return { dir, entries: [] }
+        }
+      })
+    )
+
+    for (const { dir, entries } of dirResults) {
+      for (const entry of entries) {
+        if (files.length >= cap) break
+        const full = path.join(dir, entry.name)
+        const relPosix = path.relative(rootDir, full).split(path.sep).join('/')
+        if (shouldIgnore(relPosix, entry.isDirectory())) continue
+        if (entry.isDirectory()) {
+          queue.push(full)
+        } else if (entry.isFile()) {
+          files.push(relPosix)
+        }
       }
     }
   }
 
-  await walk(start)
+  files.sort((a, b) => a.localeCompare(b))
+  if (!subDir) {
+    fileIndexCache.set(rootDir, { files, cap, at: Date.now() })
+  }
   return files
 }
 
@@ -738,29 +767,42 @@ async function readWorkspaceFile(rootDir, relPath, startLine = 1, endLine) {
 }
 
 async function searchCode(rootDir, query, isRegex = false, maxMatches = 80) {
-  const files = await listFiles(rootDir, '', 1000)
+  const files = await listFiles(rootDir, '', 5000)
   const matches = []
   const re = isRegex ? new RegExp(query, 'i') : null
   const needle = String(query).toLowerCase()
 
-  for (const file of files) {
-    if (matches.length >= maxMatches) break
-    try {
-      const abs = path.join(rootDir, file)
-      const stat = await fs.stat(abs)
-      if (stat.size > 512 * 1024) continue
-      const text = await fs.readFile(abs, 'utf8')
-      if (text.includes('\0')) continue
-      const lines = text.split('\n')
-      for (let i = 0; i < lines.length; i++) {
-        const hit = re ? re.test(lines[i]) : lines[i].toLowerCase().includes(needle)
-        if (hit) {
-          matches.push(`${file}:${i + 1}: ${lines[i].trimEnd()}`)
-          if (matches.length >= maxMatches) break
+  for (let i = 0; i < files.length && matches.length < maxMatches; i += 20) {
+    const batch = files.slice(i, i + 20)
+    const hitsPerFile = await Promise.all(
+      batch.map(async (file) => {
+        try {
+          const abs = path.join(rootDir, file)
+          const stat = await fs.stat(abs)
+          if (stat.size > 256 * 1024) return []
+          const text = await fs.readFile(abs, 'utf8')
+          if (text.includes('\0')) return []
+          const lines = text.split('\n')
+          const localHits = []
+          for (let lineIdx = 0; lineIdx < lines.length; lineIdx++) {
+            const hit = re ? re.test(lines[lineIdx]) : lines[lineIdx].toLowerCase().includes(needle)
+            if (hit) {
+              localHits.push(`${file}:${lineIdx + 1}: ${lines[lineIdx].trimEnd()}`)
+              if (localHits.length >= 25) break
+            }
+          }
+          return localHits
+        } catch {
+          return []
         }
+      })
+    )
+    for (const fileHits of hitsPerFile) {
+      for (const h of fileHits) {
+        matches.push(h)
+        if (matches.length >= maxMatches) break
       }
-    } catch {
-      void 0
+      if (matches.length >= maxMatches) break
     }
   }
   return matches
@@ -857,6 +899,7 @@ async function applyEdit(rootDir, { path: relPath, edits, newContent }, reviewMo
 
   await fs.mkdir(path.dirname(absPath), { recursive: true })
   await fs.writeFile(absPath, updated, 'utf8')
+  invalidateFileCache(rootDir)
   if (Array.isArray(undoStack)) {
     undoStack.push({ path: rel, existedBefore: exists, previousContent: original })
     if (undoStack.length > 50) undoStack.shift()
@@ -874,11 +917,13 @@ async function undoLastEdit(rootDir, undoStack) {
   const { absPath, rel } = resolveSafe(rootDir, entry.path)
   if (!entry.existedBefore) {
     await fs.rm(absPath, { force: true })
+    invalidateFileCache(rootDir)
     log('↩', ANSI.yellow, `Removed ${rel} (undo)`)
     return { undone: true, path: rel, message: `Removed ${rel}` }
   }
   await fs.mkdir(path.dirname(absPath), { recursive: true })
   await fs.writeFile(absPath, entry.previousContent, 'utf8')
+  invalidateFileCache(rootDir)
   log('↩', ANSI.yellow, `Reverted ${rel} (undo)`)
   return { undone: true, path: rel, message: `Reverted ${rel}` }
 }
@@ -981,15 +1026,15 @@ const TOOL_DEFINITIONS = [
   },
 ]
 
-async function buildLiveContext(rootDir, memory, targetLlm, maxChars = 150000) {
-  const files = await listFiles(rootDir, '', 5000)
+async function buildLiveContext(rootDir, memory, targetLlm, maxChars = 180000) {
+  const files = await listFiles(rootDir, '', 10000)
   const profile = await buildProjectProfile(rootDir, files)
   const memorySnapshot = await memory.getSnapshot()
   const allFilesContent = await readEntireDirectory({
     rootDir,
     files,
     memorySnapshot,
-    maxTotalChars: Math.min(300000, Math.max(8000, Number(maxChars) || 150000)),
+    maxTotalChars: Math.min(400000, Math.max(8000, Number(maxChars) || 180000)),
   })
   return {
     profile,

@@ -563,22 +563,58 @@
   overflow-x: auto;
 }
 
+/*
+From Uiverse.io by mrhyddenn - https://uiverse.io/mrhyddenn/red-stingray-4
+MIT License, Copyright (c) mrhyddenn
+*/
 .cmd-copy-btn {
-  background: #7ee787;
-  color: #000000;
-  border: none;
-  border-radius: 6px;
-  padding: 6px 12px;
+  background: transparent;
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: rgb(40, 144, 241);
+  border: 1px solid rgb(40, 144, 241);
+  border-radius: 25px;
+  padding: 6px 15px;
   font-family: inherit;
   font-size: 12px;
-  font-weight: 700;
+  font-weight: 600;
   cursor: pointer;
   white-space: nowrap;
   text-decoration: none;
+  overflow: hidden;
+  outline: none;
+  isolation: isolate;
+  z-index: 0;
+  transition: color 0.3s 0.1s ease-out;
+}
+
+.cmd-copy-btn::before,
+.mode-btn::before,
+.replay-btn::before {
+  position: absolute;
+  top: 0;
+  left: -5em;
+  right: 0;
+  bottom: 0;
+  margin: auto;
+  content: '';
+  border-radius: 50%;
+  display: block;
+  width: 20em;
+  height: 20em;
+  transition: box-shadow 0.5s ease-out;
+  z-index: -1;
 }
 
 .cmd-copy-btn:hover {
-  opacity: 0.92;
+  color: #ffffff;
+  border: 1px solid rgb(40, 144, 241);
+}
+
+.cmd-copy-btn:hover::before {
+  box-shadow: inset 0 0 0 10em rgb(40, 144, 241);
 }
 
 .cli-section {
@@ -617,26 +653,36 @@
 
 .mode-btn,
 .replay-btn {
-  background: #050505;
+  position: relative;
+  background: transparent;
   border: 1px solid #232a25;
   color: #9ca3af;
   font-family: inherit;
   font-size: 12px;
-  padding: 5px 10px;
-  border-radius: 6px;
+  padding: 5px 12px;
+  border-radius: 25px;
   cursor: pointer;
+  overflow: hidden;
+  outline: none;
+  isolation: isolate;
+  z-index: 0;
+  transition: color 0.3s 0.1s ease-out, border-color 0.3s ease-out;
 }
 
 .mode-btn.active {
-  border-color: #7ee787;
-  color: #7ee787;
-  background: #06140b;
+  border-color: rgb(40, 144, 241);
+  color: rgb(40, 144, 241);
 }
 
 .replay-btn:hover,
 .mode-btn:hover {
-  border-color: #4b5563;
+  border-color: rgb(40, 144, 241);
   color: #ffffff;
+}
+
+.replay-btn:hover::before,
+.mode-btn:hover::before {
+  box-shadow: inset 0 0 0 10em rgb(40, 144, 241);
 }
 
 .terminal-window {
